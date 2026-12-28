@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Domowa apteczka</title>
+<meta name="description" content="Bezpłatny organizer domowej apteczki: skanowanie kodów, terminy ważności i dawkowanie. Bez konta, dane zostają na Twoim urządzeniu.">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0d1020" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><meta name="apple-mobile-web-app-title" content="Apteczka">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><div class="w"><h1>Domowa apteczka</h1><button id="more">Kopia i dane</button></div></header>
+<main class="w">
+<div id="tools" class="tools" hidden>
+<input id="q" type="search" placeholder="Szukaj: nazwa, substancja, „ból głowy”" aria-label="Szukaj leku">
+<div class="seg"><button data-f="all" aria-pressed="true">Wszystkie</button><button data-f="soon" aria-pressed="false">Kończy się termin</button><button data-f="over" aria-pressed="false">Po terminie</button></div>
+</div>
+<p id="msg" role="status" class="spin">Otwieram apteczkę…</p>
+<div id="inst" class="note" hidden></div>
+<section id="empty" hidden>
+<svg viewBox="0 0 520 380" aria-hidden="true"><rect x="8" y="8" width="504" height="364" rx="16" fill="var(--ink)"/><rect x="26" y="26" width="468" height="328" rx="6" fill="var(--card)"/><path d="M26 26h468v26H26z" fill="var(--line)" opacity=".5"/>
+<g><path d="M60 92h112v88H60z" fill="#2f6fed"/><path d="M172 92l16-9v88l-16 9z" fill="#1c4cb0"/><path d="M60 92l16-9h112l-16 9z" fill="#7ea6f7"/><path d="M60 146h112v16H60z" fill="#fff"/><path d="M104 104h24v10h10v14h-10v10h-24v-10H94v-14h10z" fill="#fff"/></g>
+<g><path d="M232 180v-66q0-12 12-16V84h34v14q12 4 12 16v66z" fill="#a4541b"/><path d="M276 98q14 4 14 16v66h-14z" fill="#7c3b0f"/><path d="M240 68h42v18h-42z" fill="#fff" stroke="#14205c" stroke-width="3"/><path d="M232 122h58v36h-58z" fill="#fff6d8"/><path d="M242 134h38M242 145h24" stroke="#a4541b" stroke-width="5"/></g>
+<g transform="translate(340 108)"><rect width="118" height="72" rx="8" fill="#b9c2d8"/><path d="M96 0h14a8 8 0 0 1 8 8v56a8 8 0 0 1-8 8H96z" fill="#96a1bd"/><g fill="#fff" stroke="#8792b0" stroke-width="2"><circle cx="24" cy="21" r="11"/><circle cx="59" cy="21" r="11"/><circle cx="94" cy="21" r="11"/><circle cx="24" cy="52" r="11"/><circle cx="59" cy="52" r="11"/></g><circle cx="94" cy="52" r="11" fill="#7681a0"/></g>
+<path d="M26 180h468v14H26z" fill="var(--ink)"/>
+<g><path d="M64 262h150v68H64z" fill="#e23b4c"/><path d="M214 262l14-8v68l-14 8z" fill="#a81f32"/><path d="M64 262l14-8h150l-14 8z" fill="#f58c96"/><path d="M80 280h70v10H80zM80 298h46v8H80z" fill="#fff"/></g>
+<g fill="none" stroke="var(--soft)" stroke-width="3" stroke-dasharray="9 8"><path d="M266 236h84v93h-84zM376 262h88v67h-88z"/></g>
+<path d="M26 330h468v14H26z" fill="var(--ink)"/></svg>
+<div><h2>Zeskanuj kod z pierwszego opakowania</h2><p>Aplikacja rozpozna lek w oficjalnym rejestrze i wpisze nazwę, moc, substancję i link do ulotki. Z kwadratowego kodu na lekach na receptę odczyta też termin ważności.</p><p>Bez konta. Spis zostaje tylko na tym urządzeniu.</p></div>
+</section>
+<div id="list"></div>
+<footer id="foot" hidden><button id="csv" class="quiet" hidden style="padding-left:0;font-size:14px">Pobierz spis (CSV)</button><p>Aplikacja porządkuje domowe zapasy i nie zastępuje porady lekarza ani farmaceuty. Przed użyciem sprawdź ulotkę z opakowania. Przeterminowane leki oddaj do apteki. Dane o lekach: <a href="https://rejestry.ezdrowie.gov.pl/registry/rpl" target="_blank" rel="noopener noreferrer">Rejestr Produktów Leczniczych</a>, CC BY 4.0, przetworzone<span id="asof"></span>. <a href="prywatnosc.html">Prywatność</a></p></footer>
+</main>
+<div class="bar" id="bar" hidden><button id="hand">Wpisz ręcznie</button><button class="main" id="scan" style="flex:0 1 380px">Skanuj kod</button></div>
+
+<dialog id="e" aria-labelledby="eh"><form id="form" novalidate>
+<div class="top"><h2 id="eh">Nowy lek</h2><button type="button" class="quiet" data-x>Anuluj</button></div>
+<div class="in">
+<p id="st" class="note" role="status" hidden></p>
+<div class="pv"><div class="ph" id="pv"></div><div><input class="file" id="pic" type="file" accept="image/jpeg,image/png,image/webp"><label for="pic" class="btn" id="picL">Dodaj zdjęcie</label><button type="button" id="rot">Obróć</button><button type="button" id="uncrop">Bez kadrowania</button><button type="button" id="nopic">Usuń zdjęcie</button></div></div>
+<label class="f">Nazwa leku (podpowiedzi z rejestru)<input id="name" name="name" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div id="hits" hidden></div>
+<div class="g"><label class="f">Moc<input id="strength" name="strength" placeholder="np. 500 mg"></label><label class="f">Postać<input id="form_" name="form" placeholder="np. tabletki"></label></div>
+<label class="f">Substancja czynna<input id="substance" name="substance"></label>
+<div class="g" id="leafg" hidden><a class="btn" id="leafa" target="_blank" rel="noopener noreferrer">Otwórz ulotkę</a><span style="display:flex"><input class="file" id="pdf" type="file" accept="application/pdf"><label for="pdf" class="btn" style="flex:1">Wczytaj ulotkę PDF</label></span></div>
+<p id="dup" class="note bad" hidden></p>
+<label class="f">Kategoria<select id="cat" name="cat"></select></label>
+<label class="f">Przeznaczenie<textarea id="use" name="use"></textarea></label>
+<fieldset><legend>Dawkowanie w skrócie (duże karty)</legend><div id="dos"></div><button type="button" id="addd">Dodaj grupę</button></fieldset>
+<label class="f">Dawkowanie z ulotki (pełny tekst)<textarea id="fullt" name="full"></textarea></label>
+<label class="f">Zalecenie lekarza lub własna notatka<textarea id="own" name="own"></textarea></label>
+<label class="f">Ostrzeżenia i przeciwwskazania<textarea id="warn" name="warn"></textarea></label>
+<label class="f">Przechowywanie<input id="store" name="store"></label>
+<fieldset><legend>Termin ważności (opcjonalnie)</legend><div class="three"><select id="ed" aria-label="Dzień"></select><select id="em" aria-label="Miesiąc"></select><select id="ey" aria-label="Rok"></select></div></fieldset>
+<div class="g"><label class="f">Data otwarcia<input id="opened" name="opened" type="date"></label><label class="f">Ważny po otwarciu (dni)<input id="openDays" name="openDays" inputmode="numeric"></label></div>
+<div class="g"><label class="f">Ilość<input id="qty" name="qty" inputmode="decimal"></label><label class="f">Jednostka<input id="unit" name="unit" placeholder="tabl., ml, op."></label><label class="f">Miejsce<input id="place" name="place" placeholder="np. łazienka"></label></div>
+</div><div class="acts"><button class="main" id="save">Zapisz w apteczce</button></div></form></dialog>
+<dialog id="d" aria-labelledby="dh"></dialog>
+<dialog id="s" aria-labelledby="sh"></dialog>
+<dialog id="v" aria-labelledby="vh"><div class="top"><h2 id="vh">Skanuj kod</h2><button class="quiet" id="vx">Zamknij</button></div><div class="cam"><video id="vid" playsinline muted></video></div><div class="in"><p id="vm" role="status">Pokaż kod kreskowy. Jeśli na pudełku jest kwadratowy kod, użyj jego, bo zawiera też termin.</p><span style="display:flex"><input class="file" id="vf" type="file" accept="image/*"><label for="vf" class="btn" style="flex:1">Wybierz zdjęcie kodu</label></span></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="vendor/zxing.js" defer></script><script src="app.js" type="module"></script>
+</body></html>

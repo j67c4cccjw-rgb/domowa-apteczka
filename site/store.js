@@ -1,0 +1,44 @@
+// Dane użytkownika: tylko IndexedDB na tym urządzeniu. Ten plik niczego nie wysyła.
+const open=new Promise((ok,no)=>{const r=indexedDB.open('apteczka',1);r.onupgradeneeded=()=>{r.result.createObjectStore('meds');r.result.createObjectStore('photos')};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+open.catch(()=>{});
+const tx=async(s,mode,f)=>{const d=await open;return new Promise((ok,no)=>{const t=d.transaction(s,mode),q=f(...[].concat(s).map(n=>t.objectStore(n)));t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error)})};
+const subs=new Set(),chan='BroadcastChannel' in self?new BroadcastChannel('apteczka'):null;
+const all=async s=>{const d=await open;return new Promise((ok,no)=>{const t=d.transaction(s),o=t.objectStore(s),k=o.getAllKeys(),v=o.getAll();t.oncomplete=()=>ok(k.result.map((id,i)=>[id,v.result[i]]));t.onerror=()=>no(t.error)})};
+const emit=async()=>{const a=await all('meds');for(const f of subs)f(a.map(([id,m])=>({...m,id})))};
+const changed=()=>{chan?.postMessage(1);return emit()};
+if(chan)chan.onmessage=()=>emit();
+export const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const doc=(p='meds/'+newId())=>{const id=p.split('/')[1];return{
+  set:async d=>{await tx('meds','readwrite',s=>s.put(d,id));await changed()},
+  update:async d=>{const x=await open;await new Promise((ok,no)=>{const t=x.transaction('meds','readwrite'),s=t.objectStore('meds'),g=s.get(id);g.onsuccess=()=>g.result?s.put({...g.result,...d},id):t.abort();t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error||Error('Brak wpisu'))});await changed()},
+  delete:async()=>{await tx('meds','readwrite',s=>s.delete(id));await changed()}}};
+export const db={doc,collection:()=>({doc}),watch:async f=>{subs.add(f);await emit()}};
+const urls=new Map();
+export const as={
+  upload:async b=>{const id=newId(),a=await b.arrayBuffer();await tx('photos','readwrite',s=>s.put({a},id));return{id}},
+  delete:async id=>{await tx('photos','readwrite',s=>s.delete(id));if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}}};
+export async function blobUrl(id){if(urls.has(id))return urls.get(id);const p=await tx('photos','readonly',s=>s.get(id));if(!p)return'';const u=URL.createObjectURL(new Blob([p.a],{type:'image/jpeg'}));urls.set(id,u);return u}
+export async function wipe(){await tx(['meds','photos'],'readwrite',(m,p)=>{m.clear();p.clear()});await changed()}
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)},un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const key=async(pw,salt)=>crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},await crypto.subtle.importKey('raw',new TextEncoder().encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+export async function dump(pw){
+  const data={app:'apteczka',v:1,meds:await all('meds'),photos:(await all('photos')).map(([id,p])=>[id,b64(new Uint8Array(p.a))])};
+  if(!pw)return JSON.stringify(data);
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  return JSON.stringify({app:'apteczka',v:1,enc:'PBKDF2-SHA256-600000/AES-256-GCM',salt:b64(salt),iv:b64(iv),data:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await key(pw,salt),new TextEncoder().encode(JSON.stringify(data)))))});
+}
+const KEYS=['name','strength','form','substance','cat','use','own','warn','store','opened','openDays','unit','place','full','expiry','photo','atc','rp','leaf','gtin','updated'],ID=/^[A-Za-z0-9_-]{8,64}$/;
+// Plik kopii to dane z zewnątrz: przepuszczamy tylko znane pola i typy
+export async function restore(text,pw){
+  let o;try{o=JSON.parse(text)}catch{throw'To nie jest plik kopii apteczki.'}
+  if(o?.app!=='apteczka')throw'To nie jest plik kopii apteczki.';
+  if(o.enc){if(!pw)throw'Ta kopia jest zaszyfrowana. Wpisz hasło i wybierz plik ponownie.';
+    try{o=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(o.iv)},await key(pw,un(o.salt)),un(o.data))))}catch{throw'Hasło jest nieprawidłowe albo plik jest uszkodzony.'}}
+  if(!Array.isArray(o.meds)||!Array.isArray(o.photos))throw'Plik kopii jest uszkodzony.';
+  const photos=[];for(const[id,s]of o.photos)if(ID.test(id)&&typeof s==='string'){let a;try{a=un(s)}catch{continue}if(a[0]===0xff&&a[1]===0xd8)photos.push([id,{a:a.buffer}])}
+  const have=new Set(photos.map(p=>p[0]));
+  const meds=o.meds.filter(x=>ID.test(x?.[0])&&x[1]&&typeof x[1].name==='string').map(([id,m])=>{const c={};for(const k of KEYS)c[k]=typeof m[k]==='string'?m[k].slice(0,20000):'';
+    c.qty=typeof m.qty==='number'&&isFinite(m.qty)?m.qty:'';if(!have.has(c.photo))c.photo='';
+    c.dos=(Array.isArray(m.dos)?m.dos:[]).slice(0,12).map(d=>Object.fromEntries(['who','dose','freq','max','days','note'].map(k=>[k,typeof d?.[k]==='string'?d[k].slice(0,1500):''])));return[id,c]});
+  await tx(['meds','photos'],'readwrite',(m,p)=>{for(const[id,x]of photos)p.put(x,id);for(const[id,x]of meds)m.put(x,id)});await changed();return meds.length;
+}

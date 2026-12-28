@@ -1,0 +1,264 @@
+import {db,as,blobUrl,wipe,dump,restore} from './store.js';
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const CATS={'Ból i gorączka':'#e23b4c','Przeziębienie i gardło':'#2f6fed','Alergia':'#b05cd6','Żołądek i jelita':'#e07a10','Skóra i rany':'#12a08c','Serce i ciśnienie':'#a3123f','Antybiotyki':'#5b4fd0','Oczy i uszy':'#1597c4','Witaminy i suplementy':'#c79a00','Inne':'#6b7390'};
+const MON='styczeń,luty,marzec,kwiecień,maj,czerwiec,lipiec,sierpień,wrzesień,październik,listopad,grudzień'.split(',');
+const TXT=['name','strength','form','substance','cat','use','own','warn','store','opened','openDays','qty','full','unit','place'];
+const F=$('form'),el=n=>F.elements[n],pad=n=>String(n).padStart(2,'0');
+let meds=[],ready=false,filt='all',cur=null,view=null,tt;
+
+const opt=(v,t)=>`<option value="${v}">${t}</option>`;
+el('cat').innerHTML=Object.keys(CATS).map(c=>opt(c,c)).join('');
+$('ed').innerHTML=opt('','dzień')+Array.from({length:31},(_,i)=>opt(pad(i+1),i+1)).join('');
+$('em').innerHTML=opt('','miesiąc')+MON.map((m,i)=>opt(pad(i+1),m)).join('');
+const Y=new Date().getFullYear();
+$('ey').innerHTML=opt('','rok')+Array.from({length:21},(_,i)=>opt(Y-8+i,Y-8+i)).join('');
+
+// Termin: sam miesiąc = ważny do ostatniego dnia; po otwarciu liczy się wcześniejsza z dat
+const okExp=s=>{const m=/^(\d{4})-(\d\d)(?:-(\d\d))?$/.exec(s||'');if(!m||m[2]<1||m[2]>12)return'';if(m[3]&&(m[3]<1||m[3]>new Date(m[1],m[2],0).getDate()))return'';return s};
+function due(m){
+  const c=[];
+  if(okExp(m.expiry)){const[y,o,d]=m.expiry.split('-').map(Number);c.push({t:d?new Date(y,o-1,d):new Date(y,o,0),s:(d?pad(d)+'.':'')+pad(o)+'.'+y})}
+  if(okExp(m.opened)&&+m.openDays>0){const[y,o,d]=m.opened.split('-').map(Number),t=new Date(y,o-1,d+ +m.openDays);c.push({t,s:pad(t.getDate())+'.'+pad(t.getMonth()+1)+'.'+t.getFullYear(),o:1})}
+  if(!c.length)return{k:'none',s:'bez terminu'};
+  const x=c.sort((a,b)=>a.t-b.t)[0],n=new Date(),days=Math.round((x.t-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5);
+  return{...x,k:days<0?'over':days<=60?'soon':'ok',s:(days<0?'minął ':'do ')+x.s+(x.o?' (po otwarciu)':'')}
+}
+const norm=s=>String(s||'').toLowerCase().replace(/ł/g,'l').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const subs=m=>norm(m.substance).split(/\s*[,;+\/]\s*|\s+i\s+/).filter(x=>x.length>3);
+const dups=m=>{const s=subs(m);return meds.filter(o=>o.id!==m.id&&(subs(o).some(x=>s.includes(x))||o.atc?.length===7&&o.atc===m.atc)).map(o=>o.name)};
+const fnum=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)&&n>=0?n:''},shown=n=>String(n).replace('.',',');
+
+// Dawkowanie: lista grup. Starsze wpisy mają zwykły tekst, który dzielimy na zdania.
+const DK=['who','dose','freq','max','days','note'];
+const clean=t=>String(t??'').split(/(?<=[.!?])\s+/).filter(x=>!/\bnull\b/i.test(x)).join(' ').trim().slice(0,1500);
+const rowsOf=a=>(Array.isArray(a)?a:[]).slice(0,12).map(o=>Object.fromEntries(DK.map(k=>[k,clean(o?.[k])]))).filter(o=>o.dose||o.freq||o.max||o.note);
+const dosOf=m=>{const a=rowsOf(m.dos);return a.length?a:[['Dorośli',m.adult],['Dzieci',m.child]].map(([who,t])=>({who,dose:'',freq:'',max:'',days:'',note:clean(t)})).filter(o=>o.note)};
+const loose=o=>!(o.dose||o.freq||o.max||o.days);
+const dosTxt=m=>dosOf(m).map(o=>[o.who+':',o.dose,o.freq,o.max&&'maks. '+o.max,o.days&&'czas: '+o.days,o.note].filter(Boolean).join(' ')).join(' | ');
+const BOX='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 14l6-5h30l-6 5z" fill="currentColor" opacity=".45"/><path d="M36 14l6-5v26l-6 5z" fill="currentColor" opacity=".75"/><path d="M6 14h30v26H6z" fill="currentColor"/><path d="M18 19h6v5h5v6h-5v5h-6v-5h-5v-6h5z" fill="#fff"/></svg>';
+const okId=x=>/^[A-Za-z0-9_-]{8,64}$/.test(x||'');
+const pic=(m,alt)=>okId(m.photo)?`<img data-ph="${m.photo}" alt="${esc(alt)}" decoding="async">`:BOX;
+document.addEventListener('error',e=>{if(e.target.matches?.('.ph img'))e.target.parentNode.innerHTML=BOX},true);
+
+function draw(){
+  if(!ready)return;
+  $('msg').hidden=true;$('empty').hidden=meds.length>0;$('tools').hidden=$('foot').hidden=!meds.length;
+  const q=norm($('q').value).split(/\s+/).filter(Boolean);
+  const hit=meds.filter(m=>{const k=due(m).k;if(filt!=='all'&&k!==filt)return false;const h=norm([m.name,m.substance,m.use,m.cat,m.form,m.place,m.own].join(' '));return q.every(w=>h.includes(w))});
+  const n=k=>meds.filter(m=>due(m).k===k).length;
+  for(const b of document.querySelectorAll('[data-f]')){const f=b.dataset.f;b.setAttribute('aria-pressed',f===filt);b.textContent={all:'Wszystkie',soon:'Kończy się termin',over:'Po terminie'}[f]+' '+(f==='all'?meds.length:n(f))}
+  const cat=m=>Object.hasOwn(CATS,m.cat)?m.cat:'Inne';
+  $('list').innerHTML=Object.keys(CATS).map(c=>{const a=hit.filter(m=>cat(m)===c).sort((x,y)=>String(x.name).localeCompare(y.name,'pl'));
+    return a.length?`<section class="sec" style="--c:${CATS[c]}"><h2><i></i>${c}</h2><div class="rows">${a.map(m=>{const d=due(m),o=dosOf(m)[0],dz=o?[o.dose,o.freq].filter(Boolean).join(', '):'',l=dz&&o.who&&!/^doro/i.test(o.who)?o.who+': '+dz:dz;return`<button class="row" data-id="${esc(m.id)}"><span class="ph">${pic(m,'')}</span><span><b>${esc(m.name)}</b><small>${esc([m.strength,m.form].filter(Boolean).join(', '))}</small><span class="ds">${esc(l||m.use)}</span></span><span class="tag ${d.k}">${esc(d.s)}</span></button>`}).join('')}</div></section>`:''}).join('')||(meds.length?'<p style="padding-top:20px">Brak leków pasujących do wyszukiwania.</p>':'');
+  hyd($('list'));
+  if(view&&$('d').open){const m=meds.find(x=>x.id===view);m?detail(m):$('d').close()}
+}
+function toast(t,label,fn){clearTimeout(tt);const b=$('toast');b.textContent=t;b.hidden=false;if(fn){const x=document.createElement('button');x.textContent=label;x.onclick=()=>{b.hidden=true;fn()};b.append(x)}tt=setTimeout(()=>b.hidden=true,fn?9000:4500)}
+const dbErr=e=>e?.name==='QuotaExceededError'?'Brak miejsca na urządzeniu. Usuń część zdjęć.':'Nie udało się zapisać na tym urządzeniu. W trybie prywatnym zapis może być niedostępny.';
+
+function detail(m){
+  const d=due(m),du=dups(m),dz=dosOf(m),big=$('d').open&&$('d').querySelector('.hero.big');
+  const sec=(h,t,c='')=>t?`<div><h3>${h}</h3><p class="${c}">${esc(t)}</p></div>`:'';
+  $('d').innerHTML=`<div class="top"><h2 id="dh">${esc(m.name)}</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
+  <div class="hero${big?' big':''}">${okId(m.photo)?`<button class="ph" data-zoom aria-label="Powiększ zdjęcie" style="--c:${Object.hasOwn(CATS,m.cat)?CATS[m.cat]:CATS.Inne}">${pic(m,'Opakowanie: '+m.name)}</button>`:`<div class="ph" style="--c:${Object.hasOwn(CATS,m.cat)?CATS[m.cat]:CATS.Inne}">${BOX}</div>`}<div><span class="tag ${d.k}">${esc(d.s)}</span><p><b>${esc([m.strength,m.form].filter(Boolean).join(', '))}</b><br>${esc(m.substance)}${m.place?'<br>Miejsce: '+esc(m.place):''}</p>
+  ${m.qty!==''&&m.qty!=null?`<div class="step"><button data-q="-1" aria-label="Odejmij jeden">−</button><b>${esc(shown(m.qty))} ${esc(m.unit)}</b><button data-q="1" aria-label="Dodaj jeden">+</button></div>`:''}</div></div>
+  ${d.k==='over'?'<p class="note bad">Termin minął. Nie używaj, oddaj do apteki.</p>':''}
+  ${du.length?`<p class="note bad">Ta sama substancja czynna co: ${esc(du.join(', '))}. Nie łącz bez sprawdzenia dawki łącznej.</p>`:''}
+  ${m.own?`<div class="rx"><h3>Zalecenie lekarza lub własna notatka</h3><p><b>${esc(m.own)}</b></p></div>`:''}
+  ${sec('Na co',clean(m.use))}
+  ${dz.length?`<div><h3>Dawkowanie</h3><div class="doses">${dz.map(o=>`<div class="dose"><h4>${esc(o.who||'Dawkowanie')}</h4>${loose(o)&&/[.;] \S/.test(o.note)?`<ul>${o.note.split(/(?<=[.!?;])\s+(?=[A-ZŁŚŻŹĆ0-9])/).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`${o.dose?`<p class="amt">${esc(o.dose)}</p>`:''}${o.freq?`<p class="fr">${esc(o.freq)}</p>`:''}${o.max||o.days?`<dl>${o.max?`<dt>Maksymalnie</dt><dd class="mx">${esc(o.max)}</dd>`:''}${o.days?`<dt>Jak długo</dt><dd>${esc(o.days)}</dd>`:''}</dl>`:''}${o.note?`<p class="nt">${esc(o.note)}</p>`:''}`}</div>`).join('')}</div></div>`:''}
+  ${m.full?`<details><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
+  ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
+  ${leaf(m.leaf)?`<a class="btn" href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Otwórz oficjalną ulotkę</a>`:''}
+  </div><div class="acts"><button class="main" data-ed>Edytuj</button><button data-del>Usuń</button></div>`;hyd($('d'));
+}
+$('list').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;view=b.dataset.id;detail(meds.find(m=>m.id===view));$('d').showModal();$('d').scrollTop=0};
+let qBusy=false;
+$('d').onclick=async e=>{
+  const m=meds.find(x=>x.id===view),b=e.target.closest('button');if(!b)return;
+  if('x' in b.dataset)return $('d').close();if(!m)return;
+  if('zoom' in b.dataset)b.parentNode.classList.toggle('big');
+  else if('ed' in b.dataset){$('d').close();openForm({...m})}
+  else if('del' in b.dataset){$('d').close();const{id,...old}=m;try{await db.doc('meds/'+id).delete();bin(old.photo);toast('Usunięto: '+m.name,'Cofnij',()=>db.doc('meds/'+id).set(old).catch(x=>toast(dbErr(x))))}catch(x){toast(dbErr(x))}}
+  else if(b.dataset.q&&!qBusy){qBusy=true;try{await db.doc('meds/'+m.id).update({qty:Math.max(0,Math.round((+m.qty+ +b.dataset.q)*100)/100)})}catch(x){toast(dbErr(x))}qBusy=false}
+};
+$('d').onclose=()=>{view=null};
+
+// Formularz
+function openForm(m){
+  cur={id:m.id||null,photo:m.photo||'',atc:m.atc||'',rp:m.rp||'',leaf:m.leaf||'',gtin:m.gtin||''};leafUi();$('hits').hidden=true;rowsDraw(dosOf(m));prev();
+  for(const n of TXT)el(n).value=n==='cat'?(Object.hasOwn(CATS,m.cat)?m.cat:'Inne'):n==='qty'?shown(m.qty??''):m[n]??'';
+  setExp(m.expiry);$('eh').textContent=cur.id?'Edycja leku':'Nowy lek';say('');chk();
+  if(!$('e').open)$('e').showModal();$('e').scrollTop=0;
+}
+function setExp(s){const[y='',o='',d='']=(okExp(s)||'').split('-');if(y&&![...$('ey').options].some(x=>x.value===y))$('ey').insertAdjacentHTML('beforeend',opt(y,y));$('ey').value=y;$('em').value=o;$('ed').value=d}
+const vals=()=>{const v=Object.fromEntries(TXT.map(n=>[n,el(n).value.trim()]));v.dos=rowsOf(rowsRead());v.expiry=$('ey').value&&$('em').value?$('ey').value+'-'+$('em').value+($('ed').value?'-'+$('ed').value:''):'';return v};
+const rowsRead=()=>[...document.querySelectorAll('.dr')].map(x=>Object.fromEntries([...x.querySelectorAll('input')].map(i=>[i.dataset.k,i.value.trim()])));
+function rowsDraw(a){const L={who:['Dla kogo','np. Dorośli'],dose:['Dawka','np. 1–2 tabl.'],freq:['Jak często','np. co 4–6 godz.'],max:['Maksymalnie','np. 8 tabl. na dobę'],days:['Jak długo','np. do 3 dni'],note:['Uwagi','np. po jedzeniu']};
+  $('dos').innerHTML=a.map((o,i)=>`<div class="dr">${['who',['dose','freq'],['max','days'],'note'].map(k=>{const f=k=>`<label class="f">${L[k][0]}<input id="dr-${i}-${k}" data-k="${k}" placeholder="${L[k][1]}" value="${esc(o[k])}"></label>`;return Array.isArray(k)?`<div class="g">${k.map(f).join('')}</div>`:f(k)}).join('')}<button type="button" class="quiet" data-rm="${i}">Usuń grupę</button></div>`).join('')}
+$('addd').onclick=()=>{rowsDraw([...rowsRead(),{}]);$('dos').lastElementChild.querySelector('input').focus()};
+$('dos').onclick=e=>{const i=e.target.dataset.rm;if(i!=null){rowsDraw(rowsRead().filter((_,k)=>k!=i))}};
+// Zdjęcie zawsze rysujemy od nowa na canvasie: znikają metadane (np. GPS) i zostaje zwykły JPEG
+async function shot(g){
+  const b=await createImageBitmap(g.src);let[x,y,w,h]=[0,0,1,1];
+  if(g.box){const p=.04;x=Math.max(0,g.box[0]-p);y=Math.max(0,g.box[1]-p);w=Math.min(1,g.box[0]+g.box[2]+p)-x;h=Math.min(1,g.box[1]+g.box[3]+p)-y}
+  const W=w*b.width,H=h*b.height,k=Math.min(1,1200/Math.max(W,H)),c=document.createElement('canvas'),t=g.rot%2,X=c.getContext('2d');
+  c.width=Math.round((t?H:W)*k);c.height=Math.round((t?W:H)*k);X.fillStyle='#fff';X.fillRect(0,0,c.width,c.height);X.translate(c.width/2,c.height/2);X.rotate(g.rot*Math.PI/2);
+  X.drawImage(b,x*b.width,y*b.height,W,H,-W*k/2,-H*k/2,W*k,H*k);b.close();
+  return new Promise((ok,no)=>c.toBlob(o=>o?ok(o):no({code:'image_rejected'}),'image/jpeg',.85));
+}
+async function setImg(src,box=null,rot=0){const me=cur,g={src,box,rot};g.out=await shot(g);if(cur!==me)return;if(me.img)URL.revokeObjectURL(me.img.url);g.url=URL.createObjectURL(g.out);me.img=g;prev()}
+function prev(){const g=cur.img,has=g||okId(cur.photo);$('pv').style.setProperty('--c',CATS.Inne);$('pv').innerHTML=g?`<img src="${g.url}" alt="Podgląd zdjęcia">`:pic(cur,'Zdjęcie opakowania');hyd($('pv'));
+  $('picL').textContent=has?'Zmień zdjęcie':'Dodaj zdjęcie';$('rot').hidden=!g;$('uncrop').hidden=!g?.box;$('nopic').hidden=!has}
+$('pic').onchange=()=>{const f=$('pic').files[0];$('pic').value='';if(f)setImg(f).catch(()=>say('Tego zdjęcia nie da się użyć. Zrób nowe.','bad'))};
+$('rot').onclick=()=>setImg(cur.img.src,cur.img.box,cur.img.rot+1);$('uncrop').onclick=()=>setImg(cur.img.src,null,cur.img.rot);
+$('nopic').onclick=()=>{if(cur.img)URL.revokeObjectURL(cur.img.url);cur.img=null;cur.photo='';prev()};
+// Zdjęcia po usuniętych wpisach kasujemy dopiero, gdy minie czas na „Cofnij”
+const bag=v=>{try{if(v)localStorage.setItem('apt-bin',JSON.stringify(v));return JSON.parse(localStorage.getItem('apt-bin'))||[]}catch{return v||[]}};
+function bin(id){if(!okId(id))return;bag([...bag(),id]);setTimeout(sweep,11000)}
+async function sweep(){if(!ready)return;for(const id of bag()){if(!meds.some(m=>m.photo===id))try{await as.delete(id)}catch{continue}bag(bag().filter(x=>x!==id))}}
+function say(t,c=''){$('st').textContent=t;$('st').className='note '+c;$('st').hidden=!t}
+function chk(){const v=vals(),a=dups({...v,id:cur?.id,atc:cur?.atc}),same=meds.filter(m=>m.id!==cur?.id&&v.name&&norm(m.name)===norm(v.name)&&norm(m.strength)===norm(v.strength));
+  $('dup').textContent=same.length?'Ten lek jest już w apteczce. Możesz dodać drugie opakowanie z osobnym terminem.':a.length?'Ta sama substancja czynna co: '+a.join(', ')+'.':'';$('dup').hidden=!$('dup').textContent}
+F.oninput=e=>{if(e.target.name==='name'){cur.atc=cur.rp=cur.leaf=cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
+$('e').onclose=()=>{if(cur?.img)URL.revokeObjectURL(cur.img.url);cur=null};
+F.querySelector('[data-x]').onclick=()=>$('e').close();
+// ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
+const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
+const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:'';
+let regP=null;
+const reg=()=>regP??=fetch('data/leki.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{const g=new Map();for(const x of d.items){x.k=norm(x[0]);for(const p of x[7])if(!g.has(p[0]))g.set(p[0],[x,p])}
+  if(/^\d{4}-\d\d-\d\d$/.test(d.date))$('asof').textContent=', stan na '+d.date.split('-').reverse().join('.');return{items:d.items,g}}).catch(e=>{regP=null;throw e});
+// Kategoria i ogólna grupa leku wynikają z kodu ATC. To opis grupy, nie wskazania z ulotki.
+const ATC={A01:'stosowane w jamie ustnej',A02:'na zgagę, refluks i nadkwaśność',A03:'na zaburzenia czynności przewodu pokarmowego',A04:'przeciw nudnościom i wymiotom',A05:'stosowane w chorobach dróg żółciowych i wątroby',A06:'na zaparcia',A07:'przeciwbiegunkowe i jelitowe',A09:'wspomagające trawienie',A10:'stosowane w cukrzycy',A11:'witaminy',A12:'składniki mineralne',B01:'przeciwzakrzepowe',B02:'przeciwkrwotoczne',B03:'stosowane w niedokrwistości',C01:'stosowane w chorobach serca',C02:'na nadciśnienie',C03:'moczopędne',C05:'na żylaki, hemoroidy i ochronę naczyń',C07:'beta-adrenolityki (serce i ciśnienie)',C08:'antagoniści wapnia (serce i ciśnienie)',C09:'na nadciśnienie (układ renina-angiotensyna)',C10:'zmniejszające stężenie lipidów, np. cholesterolu',D01:'przeciwgrzybicze na skórę',D02:'ochronne i zmiękczające na skórę',D03:'na rany i owrzodzenia',D04:'przeciwświądowe na skórę',D06:'przeciwbakteryjne na skórę',D07:'kortykosteroidy na skórę',D08:'odkażające',D10:'przeciwtrądzikowe',G01:'ginekologiczne przeciwzakaźne',G03:'hormony płciowe',G04:'urologiczne',H02:'kortykosteroidy',H03:'stosowane w chorobach tarczycy',J01:'przeciwbakteryjne (antybiotyki)',J02:'przeciwgrzybicze',J05:'przeciwwirusowe',J07:'szczepionki',M01:'przeciwzapalne i przeciwreumatyczne',M02:'na bóle mięśni i stawów, miejscowo',M03:'zmniejszające napięcie mięśni',M04:'przeciw dnie moczanowej',M05:'stosowane w chorobach kości',N01:'znieczulające',N02:'przeciwbólowe',N03:'przeciwpadaczkowe',N04:'na chorobę Parkinsona',N05:'psycholeptyczne (uspokajające, nasenne, przeciwpsychotyczne)',N06:'psychoanaleptyczne, np. przeciwdepresyjne',N07:'inne działające na układ nerwowy',P01:'przeciwpierwotniakowe',P02:'przeciwrobacze',P03:'przeciw pasożytom zewnętrznym',R01:'do nosa',R02:'na gardło',R03:'na choroby obturacyjne dróg oddechowych, np. astmę',R05:'na kaszel i przeziębienie',R06:'przeciwhistaminowe (przeciwalergiczne)',S01:'do oczu',S02:'do uszu',S03:'do oczu i uszu'};
+const grp=a=>/^N02BE/.test(a)?'przeciwbólowe i przeciwgorączkowe':ATC[a.slice(0,3)]||'';
+const catOf=a=>/^(N02|M0[12])/.test(a)?'Ból i gorączka':/^R0[125]/.test(a)?'Przeziębienie i gardło':/^R06/.test(a)?'Alergia':/^A1[12]/.test(a)?'Witaminy i suplementy':/^A0/.test(a)?'Żołądek i jelita':/^D/.test(a)?'Skóra i rany':/^(C|B01)/.test(a)?'Serce i ciśnienie':/^J01/.test(a)?'Antybiotyki':/^S0/.test(a)?'Oczy i uszy':'Inne';
+function fill(x,p){
+  el('name').value=x[0];el('strength').value=x[1];el('form').value=x[2].toLowerCase();el('substance').value=x[3];el('cat').value=catOf(x[4]);
+  const g=grp(x[4]);if(!el('use').value||/^Grupa leków: /.test(el('use').value))el('use').value=g?'Grupa leków: '+g+'.':'';
+  Object.assign(cur,{atc:x[4],leaf:x[5],gtin:p?.[0]||'',rp:p?.[1]||''});
+  if(p){const m=/^(\d+) (tabl|kaps|sasz|amp|plast|czop)/.exec(p[2])||/^1 \S+ ?(\d+(?:[.,]\d+)?) (ml|g)\b/.exec(p[2]);if(m){el('qty').value=m[1].replace('.',',');el('unit').value=m[2]+(/ml|^g$/.test(m[2])?'':'.')}}
+  $('hits').hidden=true;leafUi();chk();
+}
+function leafUi(){const u=leaf(cur?.leaf);$('leafg').hidden=!u;if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
+let sT,hit=[];
+function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
+  const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
+  let r;try{r=await reg()}catch{return $('hits').hidden=true}if(!cur||norm(el('name').value)!==q)return;
+  const w=q.split(/\s+/);hit=r.items.filter(x=>x.k.startsWith(q));if(hit.length<30)hit=[...hit,...r.items.filter(x=>!x.k.startsWith(q)&&w.every(y=>x.k.includes(y)||norm(x[1]).includes(y)))];hit=hit.slice(0,30);
+  $('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x[0])}</b><small>${esc([x[1],x[2].toLowerCase(),x[6]].filter(Boolean).join(', '))}</small></button>`).join('');$('hits').hidden=!hit.length},180)}
+$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(b){fill(hit[b.dataset.i]);say('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
+async function hyd(root){for(const i of root.querySelectorAll('img[data-ph]')){const u=await blobUrl(i.dataset.ph).catch(()=>'');if(u)i.src=u;else if(i.parentNode)i.parentNode.innerHTML=BOX}}
+
+// ---- Skaner kodów, w całości na urządzeniu
+function gs1(t){ // DataMatrix GS1: 01 GTIN, 17 termin RRMMDD, 10 seria, 21 numer seryjny (pomijany)
+  t=t.replace(/^\](d2|C1|Q3|e0)/,'').replace(/^[\x1d\u241d]/,'');const o={};let i=0;const end=k=>{const j=t.slice(k).search(/[\x1d\u241d]/);return j<0?t.length:k+j};
+  while(i<t.length){const a=t.slice(i,i+2);if(/[\x1d\u241d]/.test(t[i])){i++;continue}
+    if(a==='01'){o.gtin=t.slice(i+2,i+16);i+=16}else if(a==='17'||a==='11'||a==='15'){if(a==='17')o.exp=t.slice(i+2,i+8);i+=8}
+    else if(a==='10'||a==='21'||/^7[01]/.test(a))i=end(i+2)+1;else break}
+  if(!/^\d{14}$/.test(o.gtin||''))return null;const m=/^(\d\d)(\d\d)(\d\d)$/.exec(o.exp||'');
+  return{gtin:o.gtin,exp:m?okExp(`20${m[1]}-${m[2]}${m[3]==='00'?'':'-'+m[3]}`):''};
+}
+const okCheck=g=>{let s=0;for(let i=0;i<13;i++)s+=+g[i]*(i%2?1:3);return(10-s%10)%10===+g[13]};
+function parse(r){let o=null;if(r.format==='DataMatrix')o=gs1(r.text);else if(/^\d{13}$/.test(r.text))o={gtin:'0'+r.text,exp:''};return o&&okCheck(o.gtin)?o:null}
+const dec=async(img,hard)=>{const Z=window.ZXingWASM;Z.prepareZXingModule({overrides:{locateFile:f=>'vendor/'+f}});
+  const a=(await Z.readBarcodes(img,{formats:['DataMatrix','EAN13'],tryHarder:!!hard,textMode:'Plain',maxNumberOfSymbols:4})).filter(r=>r.isValid!==false).map(parse).filter(Boolean);return a.find(x=>x.exp)||a[0]||null};
+let cam=null,camN=0;
+const camStop=()=>{camN++;cam?.getTracks().forEach(t=>t.stop());cam=null;$('vid').srcObject=null};
+$('v').onclose=camStop;$('vx').onclick=()=>$('v').close();
+const VM=$('vm').textContent;
+async function openCam(){
+  $('vm').textContent=VM;$('v').showModal();const n=++camN;reg().catch(()=>{});
+  try{const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});if(n!==camN)return s.getTracks().forEach(t=>t.stop());cam=s;$('vid').srcObject=s;await $('vid').play()}
+  catch(e){if(n===camN)$('vm').textContent=e?.name==='NotAllowedError'?'Brak zgody na aparat. Włącz ją w ustawieniach przeglądarki albo wybierz zdjęcie kodu.':'Aparat jest niedostępny. Wybierz zdjęcie kodu.';return}
+  const c=document.createElement('canvas'),X=c.getContext('2d',{willReadFrequently:true});let first=null,t0=0;
+  while(n===camN){const v=$('vid');let r=null;
+    if(v.videoWidth){const k=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));c.width=v.videoWidth*k;c.height=v.videoHeight*k;X.drawImage(v,0,0,c.width,c.height);
+      try{r=await dec(X.getImageData(0,0,c.width,c.height))}catch(e){console.error(e);$('vm').textContent='Czytnik kodów się nie wczytał. Odśwież stronę.';return}}
+    if(n!==camN)return;
+    if(r&&!first){first=r;t0=Date.now()}else if(r?.exp)first=r;
+    if(first&&(first.exp||Date.now()-t0>1000)){$('v').close();return found(first)} // chwila na kod z terminem
+    await new Promise(z=>setTimeout(z,120))}
+}
+async function found(r){
+  openForm({});const me=cur;if(r.exp)setExp(r.exp);let h;say('Szukam w rejestrze…','spin');
+  try{h=(await reg()).g.get(r.gtin)}catch{if(cur===me)say('Nie udało się wczytać listy leków. Połącz się z internetem albo wpisz dane ręcznie.','bad');return}
+  if(cur!==me)return;const e=r.exp?' Termin odczytany z kodu.':' Ten kod nie zawiera terminu, wybierz go poniżej.';
+  if(!h){me.gtin=r.gtin;return say('Tego kodu nie ma w rejestrze leków. Tak bywa z suplementami, kosmetykami i wyrobami medycznymi. Wpisz nazwę ręcznie.'+e)}
+  fill(...h);say('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e+(leaf(h[0][5])?' Dawkowanie dodasz z ulotki.':''));
+}
+$('scan').onclick=openCam;
+$('vf').onchange=async()=>{const f=$('vf').files[0];$('vf').value='';if(!f)return;$('vm').textContent='Szukam kodu na zdjęciu…';try{const r=await dec(f,true);if(r){$('v').close();return found(r)}}catch(e){console.error(e)}$('vm').textContent='Nie widzę kodu na tym zdjęciu. Zrób je z bliska, ostro i bez odblasków.'};
+
+// ---- Ulotka PDF: tekst czytany na urządzeniu, przepisywany dosłownie
+async function pdfText(f){
+  const P=await import('./vendor/pdf.min.mjs');P.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.mjs';
+  const T=P.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,disableFontFace:true}),d=await T.promise;let s='';
+  try{for(let i=1;i<=Math.min(d.numPages,60);i++){const c=await(await d.getPage(i)).getTextContent();for(const x of c.items)s+=x.str+(x.hasEOL?'\n':'');s+='\n'}}finally{T.destroy()}
+  return s.replace(/[ \t\u00a0]+/g,' ').replace(/ ?\n ?/g,'\n');
+}
+// Nagłówki według unijnego wzoru ulotki; bierzemy ostatnie wystąpienie, bo pierwsze to spis treści
+const part=(s,a,b)=>{const L=r=>{let m,k=null;const g=new RegExp(r,'gim');while(m=g.exec(s))k=m;return k},x=L(a);if(!x)return'';const y=[...s.slice(x.index+x[0].length).matchAll(new RegExp(b,'gim'))][0];if(!y)return'';return s.slice(x.index,x.index+x[0].length+y.index).trim()};
+const flow=t=>t.replace(/\n(?=[a-ząćęłńóśźż(,;])/g,' ').replace(/\n{2,}/g,'\n').trim();
+function leaflet(s){
+  const h=t=>flow(t).split('\n').slice(1).join('\n').trim();
+  return{use:h(part(s,'^1\\.\\s*Co to jest','^2\\.\\s*Informacje')),full:h(part(s,'^3\\.\\s*Jak (?:przyjmować|stosować|podawać|zażywać|używać|brać|lek)','^4\\.\\s*Możliwe')),store:h(part(s,'^5\\.\\s*Jak przechowywać','^6\\.\\s*Zawartość')),warn:flow(part(s,'^Kiedy nie (?:przyjmować|stosować|podawać|zażywać|używać|brać)','^Ostrzeżenia i środki'))};
+}
+$('pdf').onchange=async()=>{const f=$('pdf').files[0],me=cur;$('pdf').value='';if(!f||!me)return;$('e').scrollTop=0;
+  if(f.size>2e7)return say('Ten plik jest za duży na ulotkę.','bad');say('Czytam ulotkę…','spin');
+  try{const s=await pdfText(f);if(cur!==me)return;const nm=norm(el('name').value).split(/[\s,]+/)[0];
+    if(nm&&!norm(s).includes(nm))return say('W tym pliku nie ma nazwy „'+el('name').value+'”. Sprawdź, czy to właściwa ulotka.','bad');
+    const p=leaflet(s);if(!p.full)return say('Nie znalazłem w tym pliku rozdziału o dawkowaniu. Może to być skan. Przepisz dawkowanie ręcznie.','bad');
+    el('full').value=p.full.slice(0,20000);if(p.use&&(!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=p.use.slice(0,1500);
+    if(p.warn&&!el('warn').value)el('warn').value=p.warn.slice(0,4000);if(p.store&&!el('store').value)el('store').value=p.store.slice(0,300);
+    say('Przepisano z ulotki dawkowanie i pozostałe rozdziały. Najważniejszą dawkę możesz wpisać w „Dawkowanie w skrócie”.')
+  }catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
+$('hand').onclick=()=>openForm({});
+F.onsubmit=async e=>{
+  e.preventDefault();const v=vals(),me=cur;
+  if(!v.name){say('Wpisz nazwę leku.','bad');$('e').scrollTop=0;return el('name').focus()}
+  const part=[$('ey').value,$('em').value,$('ed').value].some(Boolean);
+  if(part&&!okExp(v.expiry)){say('Termin ważności: wybierz istniejącą datę, co najmniej miesiąc i rok.','bad');$('e').scrollTop=0;return}
+  if(!ready){say('Pamięć urządzenia nie jest jeszcze gotowa. Spróbuj za chwilę.','bad');$('e').scrollTop=0;return}
+  $('save').disabled=true;v.qty=fnum(v.qty);
+  let photo=me.photo,up='';const was=meds.find(m=>m.id===me.id)?.photo;
+  if(me.img)try{say('Zapisuję zdjęcie…','spin');up=photo=(await as.upload(me.img.out)).id}catch(x){$('save').disabled=false;$('e').scrollTop=0;return say('Nie udało się zapisać zdjęcia. Spróbuj ponownie albo usuń je z formularza.','bad')}
+  const doc={...v,photo,adult:'',child:'',atc:me.atc,rp:me.rp,leaf:me.leaf,gtin:me.gtin,updated:new Date().toISOString()};
+  try{await(me.id?db.doc('meds/'+me.id).update(doc):db.collection('meds').doc().set(doc));if(was&&was!==photo)bin(was);if(cur===me)$('e').close();toast('Zapisano: '+v.name)}
+  catch(x){if(up)as.delete(up).catch(()=>{});if(cur===me){say(dbErr(x),'bad');$('e').scrollTop=0}else toast(dbErr(x))}
+  $('save').disabled=false;
+};
+$('q').oninput=draw;
+$('tools').onclick=e=>{const f=e.target.closest('[data-f]');if(f){filt=f.dataset.f;draw()}};
+$('csv').onclick=()=>{const H=[['name','Nazwa'],['strength','Moc'],['form','Postać'],['substance','Substancja'],['cat','Kategoria'],['use','Przeznaczenie'],['dos','Dawkowanie'],['own','Notatka'],['warn','Ostrzeżenia'],['expiry','Termin'],['opened','Otwarto'],['openDays','Dni po otwarciu'],['qty','Ilość'],['unit','Jednostka'],['place','Miejsce']];
+  const c=s=>{s=String(s??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+  save('apteczka.csv','\ufeff'+[H.map(h=>c(h[1])),...meds.map(m=>H.map(h=>c(h[0]==='dos'?dosTxt(m):m[h[0]])))].map(r=>r.join(';')).join('\r\n'),'text/csv')};
+async function save(name,data,type){
+  const f=new File([data],name,{type});
+  if(/iP(hone|ad|od)/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]}))try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
+}
+// ---- Kopia zapasowa i dane
+$('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Kopia i dane</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
+<p>Leki są zapisane tylko na tym urządzeniu. Kopia chroni przed utratą telefonu i pozwala przenieść spis na inny.</p>
+<label class="f">Hasło do kopii (zalecane)<input id="pw" type="password" autocomplete="new-password"></label><p style="font-size:14px">Bez hasła plik będzie czytelny dla każdego. Zapomnianego hasła nie da się odzyskać.</p>
+<div class="g"><button class="main" data-exp>Zapisz kopię</button><span style="display:flex"><input class="file" id="imp" type="file" accept="application/json,.json"><label for="imp" class="btn" style="flex:1">Wczytaj kopię</label></span></div>
+<p id="sm" class="note" role="status" hidden></p><button data-wipe>Usuń wszystko z tego urządzenia</button></div>`;
+  const m=(t,c='')=>{$('sm').textContent=t;$('sm').className='note '+c;$('sm').hidden=false};
+  $('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f)return;m('Wczytuję kopię…','spin');try{m('Wczytano leki: '+await restore(await f.text(),$('pw').value)+'.')}catch(e){m(typeof e==='string'?e:'Nie udało się wczytać kopii.','bad')}};
+  $('s').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset;
+    if('x' in k)$('s').close();
+    else if('exp' in k){b.disabled=true;m('Przygotowuję kopię…','spin');try{const d=new Date();await save(`apteczka-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.json`,await dump($('pw').value),'application/json');m($('pw').value?'Kopia zaszyfrowana hasłem jest gotowa.':'Kopia jest gotowa. Nie jest zaszyfrowana, więc przechowuj ją w bezpiecznym miejscu.')}catch{m('Nie udało się zapisać kopii.','bad')}b.disabled=false}
+    else if('wipe' in k){if(k.wipe!=='1'){k.wipe='1';b.textContent='Na pewno? Stuknij, aby usunąć bezpowrotnie';return}try{await wipe();$('s').close();toast('Usunięto wszystkie dane')}catch{m('Nie udało się usunąć danych.','bad')}}};
+  $('s').onclose=()=>{$('s').innerHTML=''};$('s').showModal()};
+
+const none=t=>{$('msg').className='';$('msg').textContent=t;$('msg').hidden=false};
+const home=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+if(!home&&/iP(hone|ad|od)/.test(navigator.userAgent)){let no;try{no=localStorage.getItem('apt-inst')}catch{}
+  if(!no){$('inst').innerHTML='<b>Dodaj aplikację do ekranu początkowego, zanim zaczniesz.</b> Stuknij Udostępnij, a potem „Do ekranu początkowego”. Inaczej Safari może skasować dane po 7 dniach bez wizyty. <button class="quiet">Rozumiem</button>';$('inst').hidden=false;$('inst').querySelector('button').onclick=()=>{$('inst').hidden=true;try{localStorage.setItem('apt-inst','1')}catch{}}}}
+try{
+  await db.watch(a=>{meds=a;const first=!ready;ready=true;draw();if(first)sweep();if(a.length)navigator.storage?.persist?.().catch(()=>{})});
+  $('bar').hidden=false;
+}catch{none('Ta przeglądarka nie pozwala zapisywać danych. Wyłącz tryb prywatny i odśwież stronę.')}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+reg().catch(()=>{});

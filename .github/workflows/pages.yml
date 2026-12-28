@@ -1,0 +1,23 @@
+name: Publikacja
+on:
+  push: {branches: [main]}
+  schedule: [{cron: '23 3 * * *'}] # codzienne odświeżenie rejestru leków
+  workflow_dispatch:
+permissions: {}
+concurrency: {group: pages, cancel-in-progress: false}
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read, pages: write, id-token: write}
+    environment: {name: github-pages, url: '${{ steps.d.outputs.page_url }}'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Pobierz aktualny rejestr (w razie awarii zostaje wersja z repozytorium)
+        run: node build/data.mjs || echo "::warning::Nie odświeżono rejestru, publikuję zapisaną wersję."
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with: {path: site}
+      - id: d
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
