@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://rejestrymedyczne.ezdrowie.gov.pl https://api.anthropic.com; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://rejestrymedyczne.ezdrowie.gov.pl https://api.anthropic.com https://domowa-apteczka.artursykut.workers.dev; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Domowa apteczka</title>
 <meta name="description" content="Bezpłatny organizer domowej apteczki: skanowanie kodów, terminy ważności i dawkowanie. Bez konta, dane zostają na Twoim urządzeniu.">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
@@ -27,7 +27,7 @@
 <div><h2>Zeskanuj kod z pierwszego opakowania</h2><p>Aplikacja rozpozna lek w oficjalnym rejestrze i wpisze nazwę, moc, substancję i link do ulotki. Z kwadratowego kodu na lekach na receptę odczyta też termin ważności.</p><p>Bez konta. Spis zostaje tylko na tym urządzeniu.</p></div>
 </section>
 <div id="list"></div>
-<footer id="foot" hidden><button id="csv" class="quiet" hidden style="padding-left:0;font-size:14px">Pobierz spis (CSV)</button><p>Aplikacja porządkuje domowe zapasy i nie zastępuje porady lekarza ani farmaceuty. Przed użyciem sprawdź ulotkę z opakowania. Przeterminowane leki oddaj do apteki. Dane o lekach: <a href="https://rejestry.ezdrowie.gov.pl/registry/rpl" target="_blank" rel="noopener noreferrer">Rejestr Produktów Leczniczych</a>, CC BY 4.0, przetworzone<span id="asof"></span>. <a href="prywatnosc.html">Prywatność</a></p></footer>
+<footer id="foot" hidden><button id="csv" class="quiet" hidden style="padding-left:0;font-size:14px">Pobierz spis (CSV)</button><p>Aplikacja porządkuje domowe zapasy i nie zastępuje porady lekarza ani farmaceuty. Przed użyciem sprawdź ulotkę z opakowania. Przeterminowane leki oddaj do apteki. Dane o lekach: <a href="https://rejestry.ezdrowie.gov.pl/registry/rpl" target="_blank" rel="noopener noreferrer">Rejestr Produktów Leczniczych</a>, CC BY 4.0, przetworzone<span id="asof"></span>. Część ulotek: Europejska Agencja Leków. <a href="prywatnosc.html">Prywatność</a></p></footer>
 </main>
 <div class="bar" id="bar" hidden><button id="hand">Wpisz ręcznie</button><button class="main" id="scan" style="flex:0 1 380px">Skanuj kod</button></div>
 

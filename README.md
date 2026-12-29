@@ -19,7 +19,7 @@ Rejestr leków odświeża się codziennie. GitHub wyłącza harmonogram po 60 dn
 ## Bezpieczeństwo i prywatność
 
 - Nie ma serwera, kont ani statystyk. W repozytorium nie ma żadnych kluczy. Spis leków i zdjęcia zostają w IndexedDB na urządzeniu.
-- Content-Security-Policy pozwala kodowi strony łączyć się tylko z własnym serwerem, z rejestrem leków (ulotki) i z api.anthropic.com (tylko po dodaniu własnego klucza).
+- Content-Security-Policy pozwala kodowi strony łączyć się tylko z własnym serwerem, z rejestrem leków (ulotki) z Workerem (ulotki EMA) i z api.anthropic.com (tylko po dodaniu własnego klucza).
 - Skaner i czytnik PDF są w repozytorium (`site/vendor`), bez zewnętrznych CDN. Wersje: zxing-wasm 3.1.9, pdfjs-dist 6.5.438, @anthropic-ai/sdk 1.25.0 (spakowany esbuild), tesseract.js 7.0.0 z danymi pol 4.0.0_best_int, Onest 6.0.1.
 - Kopia zapasowa może być zaszyfrowana hasłem (PBKDF2, AES-256-GCM).
 - Akcje GitHub są przypięte do konkretnych commitów i mają minimalne uprawnienia.
@@ -35,6 +35,8 @@ Rejestr Produktów Leczniczych, dane.gov.pl, licencja CC BY 4.0, przetworzone pr
     npx serve site
     node build/data.mjs   # odświeża dane
 
-## Worker z ulotkami (opcjonalny)
+## Worker z ulotkami
 
-`worker/index.js` to mały Cloudflare Worker, który przekazuje aplikacji ulotki z rejestru. Przyjmuje tylko adresy ulotek i tylko z tej aplikacji, nie prowadzi logów. W Cloudflare: **Workers & Pages → Create → Import a repository**, polecenie wdrożenia `npx wrangler deploy`. Po wdrożeniu główny adres Workera pokazuje, czy rejestr wydaje ulotki.
+`worker/index.js` to mały Cloudflare Worker, który przekazuje aplikacji ulotki z Europejskiej Agencji Leków (EMA). Przyjmuje tylko adresy ulotek i tylko z tej aplikacji, niczego nie zapisuje na stałe i nie prowadzi logów. Ulotki z polskiego rejestru też obsługuje, ale rejestr obecnie odrzuca takie zapytania. W Cloudflare: **Workers & Pages → Create → Import a repository**, polecenie wdrożenia `npx wrangler deploy`. Główny adres Workera pokazuje, które źródła działają.
+
+Jeden dokument EMA może zawierać kilka ulotek. `site/ulotka.js` wybiera tę o pasującej nazwie, mocy i postaci, a przy wątpliwości nic nie wpisuje.

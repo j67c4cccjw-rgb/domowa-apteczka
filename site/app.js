@@ -1,3 +1,4 @@
+import {leaflet,pick,flow} from './ulotka.js';
 import * as AI from './claude.js';
 import {db,as,blobUrl,wipe,dump,restore} from './store.js';
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -70,6 +71,7 @@ function detail(m){
   ${dz.length?`<div><h3>Dawkowanie</h3><div class="doses">${dz.map(o=>`<div class="dose"><h4>${esc(o.who||'Dawkowanie')}</h4>${loose(o)&&/[.;] \S/.test(o.note)?`<ul>${o.note.split(/(?<=[.!?;])\s+(?=[A-ZŁŚŻŹĆ0-9])/).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`${o.dose?`<p class="amt">${esc(o.dose)}</p>`:''}${o.freq?`<p class="fr">${esc(o.freq)}</p>`:''}${o.max||o.days?`<dl>${o.max?`<dt>Maksymalnie</dt><dd class="mx">${esc(o.max)}</dd>`:''}${o.days?`<dt>Jak długo</dt><dd>${esc(o.days)}</dd>`:''}</dl>`:''}${o.note?`<p class="nt">${esc(o.note)}</p>`:''}`}</div>`).join('')}</div></div>`:''}
   ${m.full?`<details${dz.length?'':' open'}><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
   ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
+  ${emaId(m.leaf)&&m.full?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Europejska Agencja Leków (EMA)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:''}
   ${srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
   ${leaf(m.leaf)?`<a class="btn" href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Otwórz oficjalną ulotkę</a>`:''}
   </div><div class="acts"><button class="main" data-ed>Edytuj</button><button data-del>Usuń</button></div>`;hyd($('d'));
@@ -127,7 +129,8 @@ $('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
-const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:'';
+const WORKER='https://domowa-apteczka.artursykut.workers.dev/',emaId=x=>/^ema:([a-z0-9-]{1,120})$/.exec(x||'')?.[1]||'';
+const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:emaId(x)?`https://www.ema.europa.eu/pl/documents/product-information/${emaId(x)}-epar-product-information_pl.pdf`:'';
 let regP=null;
 const reg=()=>regP??=fetch('data/leki.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{const g=new Map();for(const x of d.items){x.k=norm(x[0]);for(const p of x[7])if(!g.has(p[0]))g.set(p[0],[x,p])}
   if(/^\d{4}-\d\d-\d\d$/.test(d.date))$('asof').textContent=', stan na '+d.date.split('-').reverse().join('.');return{items:d.items,g}}).catch(e=>{regP=null;throw e});
@@ -144,7 +147,7 @@ function fill(x,p){
 }
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
 const srcs=a=>(Array.isArray(a)?a:[]).filter(x=>/^https?:\/\//.test(x?.url||'')&&URL.canParse(x.url)).slice(0,5);
-function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!u||IOS;$('skg').hidden=!u||!IOS;$('ska').href=u?'shortcuts://run-shortcut?name=Ulotka&input=text&text='+encodeURIComponent(u):'#';if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
+function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!u||IOS&&!emaId(cur?.leaf);$('skg').hidden=!u||!IOS;$('ska').href=u?'shortcuts://run-shortcut?name=Ulotka&input=text&text='+encodeURIComponent(u):'#';if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
 let sT,hit=[];
 function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
@@ -198,31 +201,25 @@ $('vf').onchange=async()=>{const f=$('vf').files[0];$('vf').value='';if(!f)retur
 async function pdfText(f){
   const P=await import('./vendor/pdf.min.mjs');P.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.mjs';
   const T=P.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,disableFontFace:true}),d=await T.promise;let s='';
-  try{for(let i=1;i<=Math.min(d.numPages,60);i++){const c=await(await d.getPage(i)).getTextContent();for(const x of c.items)s+=x.str+(x.hasEOL?'\n':'');s+='\n'}}finally{T.destroy()}
+  try{for(let i=1;i<=Math.min(d.numPages,600);i++){const g=await d.getPage(i),c=await g.getTextContent();let t='';for(const x of c.items)t+=x.str+(x.hasEOL?'\n':'');g.cleanup();s+=t.replace(/\s*\n\s*\d{1,3}\s*$/,'')+'\n'}}finally{T.destroy()}
   return s.replace(/[ \t\u00a0]+/g,' ').replace(/ ?\n ?/g,'\n');
-}
-// Nagłówki według unijnego wzoru ulotki; bierzemy ostatnie wystąpienie, bo pierwsze to spis treści
-const part=(s,a,b)=>{const L=r=>{let m,k=null;const g=new RegExp(r,'gim');while(m=g.exec(s))k=m;return k},x=L(a);if(!x)return'';const y=[...s.slice(x.index+x[0].length).matchAll(new RegExp(b,'gim'))][0];if(!y)return'';return s.slice(x.index,x.index+x[0].length+y.index).trim()};
-const flow=t=>t.replace(/\n(?=[a-ząćęłńóśźż(,;])/g,' ').replace(/\n{2,}/g,'\n').trim();
-function leaflet(s){
-  s=s.replace(/\r\n?|[\u2028\u2029]/g,'\n').replace(/[ \t\u00a0]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/([^\n])\s(?=[1-6]\.\s?(?:Co to jest|Informacje ważne|Jak (?:przyjmować|stosować|podawać|zażywać|używać|brać|przechowywać)|Możliwe działania|Zawartość opakowania))/g,'$1\n');
-  const h=t=>{const f=flow(t);return f.split('\n').slice(1).join('\n').trim()||(f.length>80?f:'')}; // tekst bez podziału wierszy: zostaje razem z nagłówkiem
-  return{use:h(part(s,'^1\\.\\s*Co to jest','^2\\.\\s*Informacje')),full:h(part(s,'^3\\.\\s*Jak (?:przyjmować|stosować|podawać|zażywać|używać|brać|lek)','^4\\.\\s*Możliwe')),store:h(part(s,'^5\\.\\s*Jak przechowywać','^6\\.\\s*Zawartość')),warn:flow(part(s,'^Kiedy nie (?:przyjmować|stosować|podawać|zażywać|używać|brać)','^Ostrzeżenia i środki'))};
 }
 // Zwraca '' po sukcesie albo opis problemu. Nie nadpisuje tego, co wpisał użytkownik.
 async function useLeaf(blob,me){const s=await pdfText(blob);return cur===me?useText(s):''}
+let odd=false; // moc w nagłówku ulotki inna niż w formularzu
 function useText(s){
   const nm=norm(el('name').value).split(/[\s,]+/)[0];
   if(nm&&!norm(s).includes(nm))return'W ulotce nie ma nazwy „'+el('name').value+'”. Sprawdź, czy to właściwy plik.';
-  const p=leaflet(s);if(!p.full)return'Nie znalazłem w ulotce rozdziału o dawkowaniu. Może to być skan. Przepisz dawkowanie ręcznie.';
+  const k=pick(s,{name:el('name').value,strength:el('strength').value,form:el('form').value});if(k.error)return k.error;odd=!!k.odd;
+  const p=leaflet(k.text);if(!p.full)return'Nie znalazłem w ulotce rozdziału o dawkowaniu. Może to być skan. Przepisz dawkowanie ręcznie.';
   el('full').value=p.full.slice(0,20000);if(p.use&&(!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=p.use.slice(0,1500);
   if(p.warn&&!el('warn').value)el('warn').value=p.warn.slice(0,4000);if(p.store&&!el('store').value)el('store').value=p.store.slice(0,300);
   return'';
 }
-const READY='Przepisano dawkowanie z ulotki. Porównaj je z ulotką z opakowania.';
+const READY=()=>'Przepisano dawkowanie z ulotki. '+(odd?'Uwaga: w ulotce podano inną moc niż w formularzu. Sprawdź, czy to właściwy lek.':'Porównaj je z ulotką z opakowania.');
 $('pdf').onchange=async()=>{const f=$('pdf').files[0],me=cur;$('pdf').value='';if(!f||!me)return;$('e').scrollTop=0;
   if(f.size>2e7)return say('Ten plik jest za duży na ulotkę.','bad');say('Czytam ulotkę…','spin');
-  try{const e=await useLeaf(f,me);if(cur===me)say(e||READY,e?'bad':'')}catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
+  try{const e=await useLeaf(f,me);if(cur===me)say(e||READY(),e?'bad':'')}catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
 $('getl').onclick=()=>{$('e').scrollTop=0;if(el('full').value)return say('Dawkowanie z ulotki jest już wpisane. Aby pobrać je ponownie, wyczyść pole „Dawkowanie z ulotki”.');autoLeaf('',false)};
 // ---- Zdjęcie papierowej ulotki: rozpoznawanie tekstu na urządzeniu (Tesseract), zdjęcie nie jest zapisywane
 let ocrP=null,ocrT;
@@ -269,13 +266,23 @@ $('ska').onclick=e=>{if(!ls('apt-sk')){e.preventDefault();skHelp(true)}else skRu
 $('skh').onclick=()=>skHelp(false);
 function pasted(t){$('e').scrollTop=0;if(!t.trim())return say('Schowek jest pusty. Uruchom najpierw skrót „Ulotka”.','bad');
   if(!/Jak\s+(przyjmować|stosować|podawać|zażywać|używać|brać)/i.test(t))return say('W schowku nie ma tekstu ulotki. Uruchom skrót „Ulotka” i spróbuj ponownie. Jeśli to się powtarza, sprawdź jego ustawienie.','bad');
-  const old=el('full').value;const e=useText(t.slice(0,400000));if(e)el('full').value=old;else ls(DR,null);say(e||READY,e?'bad':'')}
+  const old=el('full').value;const e=useText(t.slice(0,400000));if(e)el('full').value=old;else ls(DR,null);say(e||READY(),e?'bad':'')}
 $('skp').onclick=async()=>{const me=cur;let t;try{t=await navigator.clipboard.readText()}catch{return say('Brak zgody na wklejenie. Stuknij ponownie i wybierz „Wklej”.','bad')}if(cur===me)pasted(t)};
 $('fullt').addEventListener('paste',e=>{const t=e.clipboardData?.getData('text')||'';if(t.length>1500&&leaflet(t).full){e.preventDefault();pasted(t)}});
 // Ulotka prosto z rejestru: przeglądarka użytkownika łączy się tylko z tym jednym serwerem
 const noCors=()=>{try{return Date.now()-localStorage.getItem('apt-nocors')<30*864e5}catch{return false}};
+// Leki dopuszczone centralnie: ulotka z EMA przez własny Worker, który widzi tylko nazwę ulotki
+async function emaLeaf(msg,PH,auto){
+  const me=cur,id=me.leaf,same=()=>cur===me&&me.leaf===id;let why='';say(msg+' Pobieram ulotkę z Europejskiej Agencji Leków…','spin');
+  try{const r=await fetch(WORKER+'ema/'+emaId(id),{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(40000)});
+    if(!r.ok)why=(await r.text()).slice(0,80);else{const b=await r.blob();if(!same())return;if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY()),e?'bad':'');return}}
+  }catch(e){console.error(e);why=e?.name==='TimeoutError'?'brak odpowiedzi':'brak połączenia'}
+  if(!same())return;if(auto&&AI.hasKey())return aiLook(msg);
+  say(msg+' Nie udało się pobrać ulotki z EMA. Stuknij „Otwórz ulotkę” i wczytaj zapisany PDF albo spróbuj później. ['+why+']','bad');
+}
 async function autoLeaf(msg,auto=true){
   const me=cur,u=leaf(me?.leaf),PH=IOS&&u?' Aby dodać dawkowanie, stuknij „Pobierz ulotkę skrótem” albo „Sfotografuj dawkowanie z ulotki”.':' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
+  if(emaId(me?.leaf)&&!el('full').value)return emaLeaf(msg,PH,auto);
   if(auto&&AI.hasKey())return aiLook(msg);
   if(el('full').value)return say(msg);if(!u)return say(msg+PH);
   if(auto&&noCors())return say(msg+PH);
@@ -286,7 +293,7 @@ async function autoLeaf(msg,auto=true){
       const up=await fetch(u,{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)}).then(()=>1,()=>0);
       if(up)try{localStorage.setItem('apt-nocors',String(Date.now()))}catch{}
       if(same())say(msg+(up?' Rejestr leków nie pozwala aplikacjom pobierać ulotek.':' Rejestr leków nie odpowiada.')+PH,'bad');return}
-    if(!r.ok)why='HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(!same())return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY),e?'bad':'');return}}
+    if(!r.ok)why='HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(!same())return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY()),e?'bad':'');return}}
   }catch(e){console.error(e);why=e?.name==='TimeoutError'?'brak odpowiedzi':'odczyt: '+String(e?.message||e?.name).slice(0,80)}
   if(same())say(msg+' Nie udało się odczytać ulotki z rejestru.'+PH+' [kod: '+why+']','bad');
 }
