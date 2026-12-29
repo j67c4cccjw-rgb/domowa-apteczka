@@ -5,6 +5,7 @@ Bezpłatny organizer domowych leków. Działa w przeglądarce, na iPhonie i Andr
 - Skanuje kod kreskowy lub kwadratowy (DataMatrix) i rozpoznaje lek w Rejestrze Produktów Leczniczych.
 - Z kodu DataMatrix odczytuje termin ważności.
 - Dawkowanie przepisuje dosłownie z ulotki: próbuje pobrać ją z rejestru, a jeśli się nie uda, czyta PDF wskazany przez użytkownika albo zdjęcie papierowej ulotki (rozpoznawanie tekstu na urządzeniu).
+- Opcjonalnie, z własnym kluczem API użytkownika, Claude zbiera dawkowanie z internetu i podaje źródła. Klucz zostaje w przeglądarce.
 - Ostrzega o terminach i o lekach z tą samą substancją czynną.
 
 ## Publikacja na GitHub Pages
@@ -17,9 +18,9 @@ Rejestr leków odświeża się codziennie. GitHub wyłącza harmonogram po 60 dn
 
 ## Bezpieczeństwo i prywatność
 
-- Nie ma serwera, kont, kluczy ani statystyk. Spis leków i zdjęcia zostają w IndexedDB na urządzeniu.
-- Content-Security-Policy pozwala kodowi strony łączyć się tylko z własnym serwerem i z rejestrem leków (ulotki).
-- Skaner i czytnik PDF są w repozytorium (`site/vendor`), bez zewnętrznych CDN. Wersje: zxing-wasm 3.1.9, pdfjs-dist 6.5.438, tesseract.js 7.0.0 z danymi pol 4.0.0_best_int, Onest 6.0.1.
+- Nie ma serwera, kont ani statystyk. W repozytorium nie ma żadnych kluczy. Spis leków i zdjęcia zostają w IndexedDB na urządzeniu.
+- Content-Security-Policy pozwala kodowi strony łączyć się tylko z własnym serwerem, z rejestrem leków (ulotki) i z api.anthropic.com (tylko po dodaniu własnego klucza).
+- Skaner i czytnik PDF są w repozytorium (`site/vendor`), bez zewnętrznych CDN. Wersje: zxing-wasm 3.1.9, pdfjs-dist 6.5.438, @anthropic-ai/sdk 1.25.0 (spakowany esbuild), tesseract.js 7.0.0 z danymi pol 4.0.0_best_int, Onest 6.0.1.
 - Kopia zapasowa może być zaszyfrowana hasłem (PBKDF2, AES-256-GCM).
 - Akcje GitHub są przypięte do konkretnych commitów i mają minimalne uprawnienia.
 

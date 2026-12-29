@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://rejestrymedyczne.ezdrowie.gov.pl; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://rejestrymedyczne.ezdrowie.gov.pl https://api.anthropic.com; worker-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Domowa apteczka</title>
 <meta name="description" content="Bezpłatny organizer domowej apteczki: skanowanie kodów, terminy ważności i dawkowanie. Bez konta, dane zostają na Twoim urządzeniu.">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0d1020" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><meta name="apple-mobile-web-app-title" content="Apteczka">
 <link rel="stylesheet" href="style.css"></head><body>
-<header><div class="w"><h1>Domowa apteczka</h1><button id="more">Kopia i dane</button></div></header>
+<header><div class="w"><h1>Domowa apteczka</h1><button id="more">Ustawienia</button></div></header>
 <main class="w">
 <div id="tools" class="tools" hidden>
 <input id="q" type="search" placeholder="Szukaj: nazwa, substancja, „ból głowy”" aria-label="Szukaj leku">
@@ -39,6 +39,7 @@
 <label class="f">Nazwa leku (podpowiedzi z rejestru)<input id="name" name="name" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div id="hits" hidden></div>
 <div class="g"><label class="f">Moc<input id="strength" name="strength" placeholder="np. 500 mg"></label><label class="f">Postać<input id="form_" name="form" placeholder="np. tabletki"></label></div>
 <label class="f">Substancja czynna<input id="substance" name="substance"></label>
+<button type="button" id="cl" hidden>Uzupełnij z Claude</button>
 <button type="button" id="getl" hidden>Pobierz dawkowanie z ulotki</button>
 <div class="g" id="skg" hidden><a class="btn" id="ska">Pobierz ulotkę skrótem</a><button type="button" id="skp">Wklej ulotkę</button><button type="button" class="quiet" id="skh" style="grid-column:1/-1">Jak ustawić skrót „Ulotka”</button></div>
 <div class="g" id="leafg" hidden><a class="btn" id="leafa" target="_blank" rel="noopener noreferrer">Otwórz ulotkę</a><span style="display:flex"><input class="file" id="pdf" type="file" accept="application/pdf"><label for="pdf" class="btn" style="flex:1">Wczytaj ulotkę PDF</label></span></div>

@@ -1,3 +1,4 @@
+import * as AI from './claude.js';
 import {db,as,blobUrl,wipe,dump,restore} from './store.js';
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const CATS={'Ból i gorączka':'#e23b4c','Przeziębienie i gardło':'#2f6fed','Alergia':'#b05cd6','Żołądek i jelita':'#e07a10','Skóra i rany':'#12a08c','Serce i ciśnienie':'#a3123f','Antybiotyki':'#5b4fd0','Oczy i uszy':'#1597c4','Witaminy i suplementy':'#c79a00','Inne':'#6b7390'};
@@ -69,6 +70,7 @@ function detail(m){
   ${dz.length?`<div><h3>Dawkowanie</h3><div class="doses">${dz.map(o=>`<div class="dose"><h4>${esc(o.who||'Dawkowanie')}</h4>${loose(o)&&/[.;] \S/.test(o.note)?`<ul>${o.note.split(/(?<=[.!?;])\s+(?=[A-ZŁŚŻŹĆ0-9])/).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`${o.dose?`<p class="amt">${esc(o.dose)}</p>`:''}${o.freq?`<p class="fr">${esc(o.freq)}</p>`:''}${o.max||o.days?`<dl>${o.max?`<dt>Maksymalnie</dt><dd class="mx">${esc(o.max)}</dd>`:''}${o.days?`<dt>Jak długo</dt><dd>${esc(o.days)}</dd>`:''}</dl>`:''}${o.note?`<p class="nt">${esc(o.note)}</p>`:''}`}</div>`).join('')}</div></div>`:''}
   ${m.full?`<details${dz.length?'':' open'}><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
   ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
+  ${srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
   ${leaf(m.leaf)?`<a class="btn" href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Otwórz oficjalną ulotkę</a>`:''}
   </div><div class="acts"><button class="main" data-ed>Edytuj</button><button data-del>Usuń</button></div>`;hyd($('d'));
 }
@@ -86,7 +88,7 @@ $('d').onclose=()=>{view=null};
 
 // Formularz
 function openForm(m){
-  cur={id:m.id||null,photo:m.photo||'',atc:m.atc||'',rp:m.rp||'',leaf:m.leaf||'',gtin:m.gtin||''};leafUi();$('hits').hidden=true;rowsDraw(dosOf(m));prev();
+  cur={id:m.id||null,photo:m.photo||'',atc:m.atc||'',rp:m.rp||'',leaf:m.leaf||'',gtin:m.gtin||'',src:srcs(m.src).map(x=>({...x}))};leafUi();$('hits').hidden=true;rowsDraw(dosOf(m));prev();
   for(const n of TXT)el(n).value=n==='cat'?(Object.hasOwn(CATS,m.cat)?m.cat:'Inne'):n==='qty'?shown(m.qty??''):m[n]??'';
   setExp(m.expiry);$('eh').textContent=cur.id?'Edycja leku':'Nowy lek';say('');chk();
   if(!$('e').open)$('e').showModal();$('e').scrollTop=0;
@@ -120,8 +122,8 @@ async function sweep(){if(!ready)return;for(const id of bag()){if(!meds.some(m=>
 function say(t,c=''){$('st').textContent=t;$('st').className='note '+c;$('st').hidden=!t}
 function chk(){const v=vals(),a=dups({...v,id:cur?.id,atc:cur?.atc}),same=meds.filter(m=>m.id!==cur?.id&&v.name&&norm(m.name)===norm(v.name)&&norm(m.strength)===norm(v.strength));
   $('dup').textContent=same.length?'Ten lek jest już w apteczce. Możesz dodać drugie opakowanie z osobnym terminem.':a.length?'Ta sama substancja czynna co: '+a.join(', ')+'.':'';$('dup').hidden=!$('dup').textContent}
-F.oninput=e=>{if(e.target.name==='name'){cur.atc=cur.rp=cur.leaf=cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
-$('e').onclose=()=>{ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur.img.url);cur=null};
+F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.atc=cur.rp=cur.leaf=cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
+$('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur.img.url);cur=null};
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
@@ -141,7 +143,8 @@ function fill(x,p){
   $('hits').hidden=true;leafUi();chk();
 }
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
-function leafUi(){const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!u||IOS;$('skg').hidden=!u||!IOS;$('ska').href=u?'shortcuts://run-shortcut?name=Ulotka&input=text&text='+encodeURIComponent(u):'#';if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
+const srcs=a=>(Array.isArray(a)?a:[]).filter(x=>/^https?:\/\//.test(x?.url||'')&&URL.canParse(x.url)).slice(0,5);
+function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!u||IOS;$('skg').hidden=!u||!IOS;$('ska').href=u?'shortcuts://run-shortcut?name=Ulotka&input=text&text='+encodeURIComponent(u):'#';if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
 let sT,hit=[];
 function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
@@ -185,7 +188,7 @@ async function found(r){
   openForm({});const me=cur;if(r.exp)setExp(r.exp);let h;say('Szukam w rejestrze…','spin');
   try{h=(await reg()).g.get(r.gtin)}catch{if(cur===me)say('Nie udało się wczytać listy leków. Połącz się z internetem albo wpisz dane ręcznie.','bad');return}
   if(cur!==me)return;const e=r.exp?' Termin odczytany z kodu.':' Ten kod nie zawiera terminu, wybierz go poniżej.';
-  if(!h){me.gtin=r.gtin;return say('Tego kodu nie ma w rejestrze leków. Tak bywa z suplementami, kosmetykami i wyrobami medycznymi. Wpisz nazwę ręcznie.'+e)}
+  if(!h){me.gtin=r.gtin;return say('Tego kodu nie ma w rejestrze leków. Tak bywa z suplementami, kosmetykami i wyrobami medycznymi. Wpisz nazwę ręcznie'+(AI.hasKey()?' i stuknij „Uzupełnij z Claude”.':'.')+e)}
   fill(...h);autoLeaf('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e);
 }
 $('scan').onclick=openCam;
@@ -240,12 +243,28 @@ $('lph').onchange=async()=>{const fs=[...$('lph').files].slice(0,4),me=cur;$('lp
     say('Przepisano tekst ze zdjęcia. Odczyt może pomylić cyfry: porównaj każdą dawkę z ulotką.'+(t.includes(DOUBT)?' Niepewne liczby mają znak (?).':''),'bad');
   }catch(e){console.error(e);if(cur===me)say(e?.message==='net'||!navigator.onLine?'Czytnik tekstu nie został jeszcze pobrany. Połącz się z internetem i spróbuj ponownie.':'Nie udało się odczytać zdjęcia. Spróbuj ponownie albo wpisz dawkowanie ręcznie.','bad')}
   finally{ocrT=setTimeout(()=>{ocrP?.then(w=>w.terminate()).catch(()=>{});ocrP=null},120000)}};
+// ---- Claude (opcjonalnie, klucz użytkownika)
+let aiC=null;
+async function aiLook(msg,force){
+  const me=cur;if(!el('name').value.trim())return say('Najpierw wpisz nazwę leku.','bad');
+  if(!navigator.onLine)return say(msg+' Brak internetu, więc Claude nie zbierze teraz dawkowania.','bad');
+  aiC?.abort();const c=aiC=new AbortController(),v=vals(),key=v.name+'|'+v.strength;$('cl').disabled=true;$('e').scrollTop=0;say(msg+' Claude szuka dawkowania. Może to potrwać ok. minuty…','spin');
+  try{const o=await AI.lookup({name:v.name,strength:v.strength,form:v.form,substance:v.substance,leaf:leaf(me.leaf)},c.signal);
+    if(cur!==me)return;if(el('name').value.trim()+'|'+el('strength').value.trim()!==key)return say('Nazwa lub moc zmieniła się w trakcie szukania. Uruchom je ponownie.','bad');
+    const d=rowsOf(o.dos);if(d.length&&(force||!rowsOf(rowsRead()).length))rowsDraw(d);
+    if(o.use&&(force||!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=clean(o.use);
+    for(const k of['warn','store','substance'])if(o[k]&&!el(k).value)el(k).value=clean(o[k]);
+    me.src=srcs(o.sources);chk();say(msg+' Claude zebrał dane z: '+[...new Set(me.src.map(x=>new URL(x.url).hostname.replace(/^www\./,'')))].join(', ')+'. Porównaj dawkowanie z ulotką z opakowania.');
+  }catch(e){if(cur===me&&e)say(msg+' '+(typeof e==='string'?e:'Nie udało się zebrać danych. Spróbuj ponownie.'),'bad')}
+  finally{if(aiC===c){aiC=null;$('cl').disabled=false}}
+}
+$('cl').onclick=()=>aiLook('',true);
 // ---- iPhone: ulotkę pobiera systemowy skrót „Ulotka” i kopiuje jej tekst do schowka
 const DR='apt-draft',ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{return null}};
 const skHelp=first=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Skrót „Ulotka”</h2><button class="quiet" data-x>Zamknij</button></div><div class="in"><p>Ustawiasz go raz. Potem pobiera ulotkę z rejestru i kopiuje jej tekst.</p><ol style="padding-left:22px;display:grid;gap:8px"><li>Otwórz aplikację <b>Skróty</b> i stuknij <b>+</b>.</li><li>Zmień nazwę skrótu na <b>Ulotka</b>, dokładnie tak.</li><li>W polu wyszukiwania wpisz <b>zawartość adresu</b> i dodaj czynność pobierania zawartości adresu URL. Stuknij pole <b>URL</b> i wybierz zmienną <b>Wejście skrótu</b>.</li><li>Wyszukaj <b>PDF</b> i dodaj czynność, która pobiera <b>tekst z PDF</b>.</li><li>Wyszukaj <b>schowek</b> i dodaj <b>kopiowanie do schowka</b>.</li><li>Zatwierdź i wróć tutaj.</li></ol><p>Przy pierwszym użyciu iPhone zapyta o zgodę na połączenie z rejestrem. Zezwól.</p>${first?`<a class="btn main" id="skgo" href="${esc($('ska').href)}">Skrót gotowy, pobierz ulotkę</a>`:''}</div>`;
   $('s').onclick=e=>{if(e.target.closest('#skgo')){ls('apt-sk','1');skRun();setTimeout(()=>$('s').close(),300)}else if(e.target.closest('[data-x]'))$('s').close()};$('s').onclose=()=>{$('s').innerHTML=''};$('s').showModal()};
 // iOS może przeładować stronę w tle, więc wypełniony formularz czeka na powrót
-function skRun(){ls(DR,JSON.stringify({t:Date.now(),id:cur.id,m:{...vals(),photo:cur.photo,atc:cur.atc,rp:cur.rp,leaf:cur.leaf,gtin:cur.gtin}}));say('Gdy skrót się zakończy, wróć tutaj i stuknij „Wklej ulotkę”.');$('e').scrollTop=0}
+function skRun(){ls(DR,JSON.stringify({t:Date.now(),id:cur.id,m:{...vals(),photo:cur.photo,atc:cur.atc,rp:cur.rp,leaf:cur.leaf,gtin:cur.gtin,src:cur.src}}));say('Gdy skrót się zakończy, wróć tutaj i stuknij „Wklej ulotkę”.');$('e').scrollTop=0}
 $('ska').onclick=e=>{if(!ls('apt-sk')){e.preventDefault();skHelp(true)}else skRun()};
 $('skh').onclick=()=>skHelp(false);
 function pasted(t){$('e').scrollTop=0;if(!t.trim())return say('Schowek jest pusty. Uruchom najpierw skrót „Ulotka”.','bad');
@@ -257,6 +276,7 @@ $('fullt').addEventListener('paste',e=>{const t=e.clipboardData?.getData('text')
 const noCors=()=>{try{return Date.now()-localStorage.getItem('apt-nocors')<30*864e5}catch{return false}};
 async function autoLeaf(msg,auto=true){
   const me=cur,u=leaf(me?.leaf),PH=IOS&&u?' Aby dodać dawkowanie, stuknij „Pobierz ulotkę skrótem” albo „Sfotografuj dawkowanie z ulotki”.':' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
+  if(auto&&AI.hasKey())return aiLook(msg);
   if(el('full').value)return say(msg);if(!u)return say(msg+PH);
   if(auto&&noCors())return say(msg+PH);
   say(msg+' Pobieram dawkowanie z ulotki…','spin');let why='',same=()=>cur===me&&leaf(me.leaf)===u;
@@ -280,7 +300,7 @@ F.onsubmit=async e=>{
   $('save').disabled=true;v.qty=fnum(v.qty);
   let photo=me.photo,up='';const was=meds.find(m=>m.id===me.id)?.photo;
   if(me.img)try{say('Zapisuję zdjęcie…','spin');up=photo=(await as.upload(me.img.out)).id}catch(x){$('save').disabled=false;$('e').scrollTop=0;return say('Nie udało się zapisać zdjęcia. Spróbuj ponownie albo usuń je z formularza.','bad')}
-  const doc={...v,photo,adult:'',child:'',atc:me.atc,rp:me.rp,leaf:me.leaf,gtin:me.gtin,updated:new Date().toISOString()};
+  const doc={...v,photo,adult:'',child:'',atc:me.atc,rp:me.rp,leaf:me.leaf,gtin:me.gtin,src:me.src,updated:new Date().toISOString()};
   try{await(me.id?db.doc('meds/'+me.id).update(doc):db.collection('meds').doc().set(doc));if(was&&was!==photo)bin(was);if(cur===me)$('e').close();toast('Zapisano: '+v.name)}
   catch(x){if(up)as.delete(up).catch(()=>{});if(cur===me){say(dbErr(x),'bad');$('e').scrollTop=0}else toast(dbErr(x))}
   $('save').disabled=false;
@@ -296,17 +316,21 @@ async function save(name,data,type){
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
 }
 // ---- Kopia zapasowa i dane
-$('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Kopia i dane</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
-<p>Leki są zapisane tylko na tym urządzeniu. Kopia chroni przed utratą telefonu i pozwala przenieść spis na inny.</p>
+$('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Ustawienia</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
+<h2>Claude (opcjonalnie)</h2><p>Z własnym kluczem API Claude sam zbierze dawkowanie z internetu po rozpoznaniu leku. Płacisz za użycie na swoim koncie API. Wysyłane są tylko nazwa, moc, postać, substancja i adres ulotki.</p><div id="aik" style="display:grid;gap:10px"></div><p id="am" class="note" role="status" hidden></p>
+<h2>Kopia zapasowa</h2><p>Leki są zapisane tylko na tym urządzeniu. Kopia chroni przed utratą telefonu i pozwala przenieść spis na inny.</p>
 <label class="f">Hasło do kopii (zalecane)<input id="pw" type="password" autocomplete="new-password"></label><p style="font-size:14px">Bez hasła plik będzie czytelny dla każdego. Zapomnianego hasła nie da się odzyskać.</p>
 <div class="g"><button class="main" data-exp>Zapisz kopię</button><span style="display:flex"><input class="file" id="imp" type="file" accept="application/json,.json"><label for="imp" class="btn" style="flex:1">Wczytaj kopię</label></span></div>
 <p id="sm" class="note" role="status" hidden></p><button data-wipe>Usuń wszystko z tego urządzenia</button></div>`;
   const m=(t,c='')=>{$('sm').textContent=t;$('sm').className='note '+c;$('sm').hidden=false};
+  const am=(t,c='')=>{$('am').textContent=t;$('am').className='note '+c;$('am').hidden=!t},aik=()=>{$('aik').innerHTML=AI.hasKey()?`<p><b>Klucz zapisany</b> (kończy się na ${esc(AI.keyEnd())})</p><label class="f">Model<select id="aim">${Object.entries(AI.MODELS).map(([k,t])=>`<option value="${k}"${k===AI.model()?' selected':''}>${t}</option>`).join('')}</select></label><button data-kdel>Usuń klucz</button>`:`<label class="f">Klucz API<input id="aikey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><button data-kadd>Sprawdź i zapisz klucz</button><p style="font-size:14px">Klucz utworzysz na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">platform.claude.com</a>. Najlepiej osobny, z niskim limitem wydatków. Zostaje na tym urządzeniu i nie trafia do kopii zapasowej, ale może go odczytać każdy, kto ma dostęp do odblokowanego telefonu.</p>`;if($('aim'))$('aim').onchange=()=>AI.setModel($('aim').value)};aik();
   $('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f)return;m('Wczytuję kopię…','spin');try{m('Wczytano leki: '+await restore(await f.text(),$('pw').value)+'.')}catch(e){m(typeof e==='string'?e:'Nie udało się wczytać kopii.','bad')}};
   $('s').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset;
     if('x' in k)$('s').close();
+    else if('kadd' in k){b.disabled=true;am('Sprawdzam klucz…','spin');try{await AI.saveKey($('aikey').value);aik();am('Klucz działa. Claude będzie zbierać dawkowanie po rozpoznaniu leku.')}catch(e){am(typeof e==='string'?e:'Nie udało się sprawdzić klucza.','bad');b.disabled=false}}
+    else if('kdel' in k){AI.dropKey();aik();am('Usunięto klucz z tego urządzenia. Aby go całkiem unieważnić, usuń go też na platform.claude.com.')}
     else if('exp' in k){b.disabled=true;m('Przygotowuję kopię…','spin');try{const d=new Date();await save(`apteczka-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.json`,await dump($('pw').value),'application/json');m($('pw').value?'Kopia zaszyfrowana hasłem jest gotowa.':'Kopia jest gotowa. Nie jest zaszyfrowana, więc przechowuj ją w bezpiecznym miejscu.')}catch{m('Nie udało się zapisać kopii.','bad')}b.disabled=false}
-    else if('wipe' in k){if(k.wipe!=='1'){k.wipe='1';b.textContent='Na pewno? Stuknij, aby usunąć bezpowrotnie';return}try{await wipe();$('s').close();toast('Usunięto wszystkie dane')}catch{m('Nie udało się usunąć danych.','bad')}}};
+    else if('wipe' in k){if(k.wipe!=='1'){k.wipe='1';b.textContent='Na pewno? Stuknij, aby usunąć bezpowrotnie';return}try{AI.dropKey();await wipe();$('s').close();toast('Usunięto wszystkie dane')}catch{m('Nie udało się usunąć danych.','bad')}}};
   $('s').onclose=()=>{$('s').innerHTML=''};$('s').showModal()};
 
 const none=t=>{$('msg').className='';$('msg').textContent=t;$('msg').hidden=false};
