@@ -22,6 +22,19 @@ try{
   if(Object.keys(n).length<1500)throw Error('podejrzanie mało pozycji');ema=n;await writeFile(EMAF,JSON.stringify(Object.fromEntries(Object.entries(n).sort()),null,0));
 }catch(e){console.log('::warning::EMA: '+e.message+', używam zapisanej listy.')}
 const emaOf=n=>ema[key(n)]||ema[key(n.replace(/\s*\(.*?\)/g,''))]||'';
+// Polpharma: adresy stron własnych leków z jej mapy witryny (jedno zapytanie dziennie). Tu tylko typujemy strony po nazwie,
+// o zgodności decyduje potem kod kreskowy podany na stronie leku.
+const POLF=new URL('./polpharma.json',import.meta.url);let pol=[];try{pol=JSON.parse(await readFile(POLF,'utf8'))}catch{}
+try{
+  const t=process.argv[4]?await readFile(process.argv[4],'utf8'):await fetch('https://polpharma.pl/sitemap.xml',{headers:{'user-agent':'apteczka-build/1.0'},signal:AbortSignal.timeout(60000)}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.text()});
+  const n=[...new Set([...t.matchAll(/<loc>https:\/\/polpharma\.pl\/produkty\/([a-z0-9]+(?:-[a-z0-9]+)*)<\/loc>/g)].map(m=>m[1]))].filter(x=>x.length<=160).sort();
+  if(n.length<200)throw Error('podejrzanie mało pozycji');pol=n;await writeFile(POLF,JSON.stringify(n));
+}catch(e){console.log('::warning::Polpharma: '+e.message+', używam zapisanej listy.')}
+const slug=t=>t.toLowerCase().replace(/ł/g,'l').replace(/µ|μ/g,'u').replace(/(\d)[.,](?=\d)/g,'$1').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+function polOf(n,s,f){
+  const a=slug(n),nums=(s.replace(/(\d)[.,](?=\d)/g,'$1').match(/\d+/g)||[]),w=slug(f).split('-')[0].slice(0,4);
+  return pol.filter(x=>x.startsWith(a+'-')).map(x=>{const r='-'+x.slice(a.length+1).replace(/(\d)(?=[a-z])/g,'$1-')+'-';return[x,(nums.every(k=>r.includes('-'+k+'-'))?2:0)+(r.includes('-'+w)?1:0)]}).sort((p,q)=>q[1]-p[1]||p[0].length-q[0].length).slice(0,3).map(x=>x[0]);
+}
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
 const one=s=>s.replace(/\s+/g,' ').trim();
 // "Paracetamolum 500 mg + Pseudoephedrini hydrochloridum 30 mg" -> same nazwy substancji
@@ -32,8 +45,9 @@ for(const r of rows){if(r[C.k]!=='Ludzki')continue;
   packs+=p.length;
   const u=[C.u1,C.u2,C.u3,C.u4].map(i=>r[i].trim()).find(x=>x.startsWith(BASE))||'';
   out.push([one(r[C.n]),one(r[C.s]),one(r[C.f]),subst(r[C.sub])||one(r[C.inn]),r[C.a].trim(),u?u.slice(BASE.length):r[C.t]==='CEN'&&emaOf(one(r[C.n]))?'ema:'+emaOf(one(r[C.n])):'',one(r[C.h]),p]);
+  if(/polpharma/i.test(r[C.h])){const x=polOf(one(r[C.n]),one(r[C.s]),one(r[C.f]));if(x.length)out.at(-1).push(x)}
 }
 if(out.length<15000||packs<50000)throw Error(`Podejrzanie mało danych (${out.length} leków, ${packs} opakowań), nie nadpisuję.`);
 out.sort((a,b)=>a[0].localeCompare(b[0],'pl'));
 await writeFile(new URL('../site/data/leki.json',import.meta.url),JSON.stringify({date:new Date().toISOString().slice(0,10),base:BASE,items:out}));
-console.log(`${out.length} leków, ${packs} opakowań, ulotki EMA: ${out.filter(x=>x[5].startsWith('ema:')).length}`);
+console.log(`${out.length} leków, ${packs} opakowań, ulotki EMA: ${out.filter(x=>x[5].startsWith('ema:')).length}, Polpharma: ${out.filter(x=>x[8]).length}`);

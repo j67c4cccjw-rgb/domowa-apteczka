@@ -72,7 +72,7 @@ function detail(m){
   ${m.full?`<details${dz.length?'':' open'}><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
   ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
   ${emaId(m.leaf)&&m.full?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Europejska Agencja Leków (EMA)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:''}
-  ${srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
+  ${isPol(m.src)?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(m.src[0].url)}" target="_blank" rel="noopener noreferrer">strona producenta (Polpharma)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
   ${leaf(m.leaf)?`<a class="btn" href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Otwórz oficjalną ulotkę</a>`:''}
   </div><div class="acts"><button class="main" data-ed>Edytuj</button><button data-del>Usuń</button></div>`;hyd($('d'));
 }
@@ -124,7 +124,7 @@ async function sweep(){if(!ready)return;for(const id of bag()){if(!meds.some(m=>
 function say(t,c=''){$('st').textContent=t;$('st').className='note '+c;$('st').hidden=!t}
 function chk(){const v=vals(),a=dups({...v,id:cur?.id,atc:cur?.atc}),same=meds.filter(m=>m.id!==cur?.id&&v.name&&norm(m.name)===norm(v.name)&&norm(m.strength)===norm(v.strength));
   $('dup').textContent=same.length?'Ten lek jest już w apteczce. Możesz dodać drugie opakowanie z osobnym terminem.':a.length?'Ta sama substancja czynna co: '+a.join(', ')+'.':'';$('dup').hidden=!$('dup').textContent}
-F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.atc=cur.rp=cur.leaf=cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
+F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.pol=cur.eans=null;cur.atc=cur.rp=cur.leaf=cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
 $('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur.img.url);cur=null};
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
@@ -141,7 +141,7 @@ const catOf=a=>/^(N02|M0[12])/.test(a)?'Ból i gorączka':/^R0[125]/.test(a)?'Pr
 function fill(x,p){
   el('name').value=x[0];el('strength').value=x[1];el('form').value=x[2].toLowerCase();el('substance').value=x[3];el('cat').value=catOf(x[4]);
   const g=grp(x[4]);if(!el('use').value||/^Grupa leków: /.test(el('use').value))el('use').value=g?'Grupa leków: '+g+'.':'';
-  Object.assign(cur,{atc:x[4],leaf:x[5],gtin:p?.[0]||'',rp:p?.[1]||''});
+  Object.assign(cur,{pol:x[8]||[],eans:x[7].map(q=>q[0].slice(-13)),atc:x[4],leaf:x[5],gtin:p?.[0]||'',rp:p?.[1]||''});
   if(p){const m=/^(\d+) (tabl|kaps|sasz|amp|plast|czop)/.exec(p[2])||/^1 \S+ ?(\d+(?:[.,]\d+)?) (ml|g)\b/.exec(p[2]);if(m){el('qty').value=m[1].replace('.',',');el('unit').value=m[2]+(/ml|^g$/.test(m[2])?'':'.')}}
   $('hits').hidden=true;leafUi();chk();
 }
@@ -280,8 +280,23 @@ async function emaLeaf(msg,PH,auto){
   if(!same())return;if(auto&&AI.hasKey())return aiLook(msg);
   say(msg+' Nie udało się pobrać ulotki z EMA. Stuknij „Otwórz ulotkę” i wczytaj zapisany PDF albo spróbuj później. ['+why+']','bad');
 }
+// Leki Polpharmy: ulotka ze strony producenta. Kod kreskowy z tej strony musi należeć do wybranego leku.
+const PURL='https://polpharma.pl/produkty/',isPol=a=>srcs(a).length===1&&a[0].url.startsWith(PURL);
+async function polLeaf(msg,auto){
+  const me=cur,L=me.pol,same=()=>cur===me&&me.pol===L;say(msg+' Pobieram ulotkę ze strony producenta (Polpharma)…','spin');
+  for(const x of L){
+    try{const r=await fetch(WORKER+'polpharma/'+x,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(40000)});if(!same())return;
+      if(!r.ok||!me.eans.includes(r.headers.get('x-ean')))continue;
+      const b=await r.blob();if(!same())return;if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')continue;
+      const e=await useLeaf(b,me);if(!same())return;if(e)continue;
+      me.src=[{url:PURL+x}];return say(msg+' '+READY());
+    }catch(e){console.error(e);if(!same())return;if(e?.name==='TypeError')break}
+  }
+  if(same()){me.pol=null;return autoLeaf(msg,auto)}
+}
 async function autoLeaf(msg,auto=true){
   const me=cur,u=leaf(me?.leaf),PH=IOS&&u?' Aby dodać dawkowanie, stuknij „Pobierz ulotkę skrótem” albo „Sfotografuj dawkowanie z ulotki”.':' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
+  if(auto&&me?.pol?.length&&!el('full').value)return polLeaf(msg,auto);
   if(emaId(me?.leaf)&&!el('full').value)return emaLeaf(msg,PH,auto);
   if(auto&&AI.hasKey())return aiLook(msg);
   if(el('full').value)return say(msg);if(!u)return say(msg+PH);
