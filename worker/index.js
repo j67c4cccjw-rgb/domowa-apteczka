@@ -1,4 +1,4 @@
-// Cloudflare Worker: przekazuje aplikacji pojedyncze ulotki z Europejskiej Agencji Leków, ze strony Polpharmy i z Rejestru Produktów Leczniczych.
+// Cloudflare Worker: wydaje pliki aplikacji (site/) i przekazuje jej pojedyncze ulotki z Europejskiej Agencji Leków, ze strony Polpharmy i z Rejestru Produktów Leczniczych.
 // Nie jest otwartym proxy: przyjmuje wyłącznie ścieżki ulotek i łączy się tylko z tymi serwerami.
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
 const APP='https://j67c4cccjw-rgb.github.io';
@@ -29,13 +29,29 @@ async function polpharma(slug){
   if(ean.length!==1||pdf.length!==1)return{error:'Polpharma: brak jednoznacznej ulotki'};
   const x=await get({who:'Polpharma',url:pdf[0]});return x.r?{...x,ean:ean[0]}:x;
 }
-export default{async fetch(req){
+// Świeża lista leków z GitHub Pages (odświeżana tam codziennie). Gdy jest niedostępna, wersja z ostatniego wdrożenia.
+async function leki(req,env){
+  try{const r=await fetch(APP+'/domowa-apteczka/data/leki.json',{redirect:'manual',cf:{cacheEverything:true,cacheTtlByStatus:{'200':3600,'201-599':0}},signal:AbortSignal.timeout(10000)});
+    if(r.status===200&&/json/.test(r.headers.get('content-type')||''))return new Response(r.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=3600',...SAFE}});
+    r.body?.cancel().catch(()=>{});
+  }catch{}
+  return env.ASSETS.fetch(req);
+}
+async function status(){
+  const out=[];for(const[n,f]of[['EMA',()=>get(target('/ema/nexium-control'))],['rejestr',()=>get(target('/ulotka/649/leaflet'))],['Polpharma',()=>polpharma('laremid-2-mg-x-20-tabl')]]){const x=await f();out.push(x.r?n+': DZIAŁA':x.error);x.r?.body?.cancel().catch(()=>{})}
+  return reply(200,out.join('\n'));
+}
+export default{async fetch(req,env){
   const u=new URL(req.url),o=req.headers.get('origin'),cors=o===APP?{'access-control-allow-origin':APP}:{};
-  if(o&&o!==APP)return reply(403,'Niedozwolona strona');
+  if(o&&o!==APP&&o!==u.origin)return reply(403,'Niedozwolona strona');
+  if(req.method!=='GET'&&req.method!=='HEAD')return reply(405,'Tylko GET',{allow:'GET, HEAD',...cors});
+  if(u.pathname==='/')return env.ASSETS.fetch(new Request(new URL('/index.html',u),req));
+  if(u.pathname==='/data/leki.json')return leki(req,env);
   if(req.method!=='GET')return reply(405,'Tylko GET',{allow:'GET',...cors});
-  if(u.pathname==='/'){const out=[];for(const p of['/ema/nexium-control','/ulotka/649/leaflet']){const x=await get(target(p));out.push(x.r?(p[1]==='e'?'EMA':'rejestr')+': DZIAŁA':x.error);x.r?.body?.cancel().catch(()=>{})}const q=await polpharma('laremid-2-mg-x-20-tabl');out.push(q.r?'Polpharma: DZIAŁA':q.error);q.r?.body?.cancel().catch(()=>{});return reply(200,out.join('\n'))}
-  const t=u.search?null:target(u.pathname),pp=!u.search&&u.pathname.length<=200?POL.exec(u.pathname)?.[1]:'';if(!t&&!pp)return reply(404,'Nie ma takiej ulotki',cors);
-  if(o!==APP)return reply(403,'Ulotki są dostępne tylko z aplikacji');
+  if(u.pathname==='/status')return status();
+  const t=u.search?null:target(u.pathname),pp=!u.search&&u.pathname.length<=200?POL.exec(u.pathname)?.[1]:'';if(!t&&!pp)return reply(404,'Nie ma takiej strony',cors);
+  // Z własnego adresu przeglądarka nie wysyła Origin, więc aplikacja dodaje nagłówek, którego obca strona nie może tu wysłać
+  if(o!==APP&&req.headers.get('x-apteczka')!=='1')return reply(403,'Ulotki są dostępne tylko z aplikacji');
   const x=pp?await polpharma(pp):await get(t);
   return x.r?new Response(x.r.body,{headers:{'content-type':'application/pdf','cache-control':'public, max-age=86400',...SAFE,...cors,...(x.ean?{'x-ean':x.ean,'access-control-expose-headers':'x-ean'}:{})}}):reply(502,x.error,cors);
 }};

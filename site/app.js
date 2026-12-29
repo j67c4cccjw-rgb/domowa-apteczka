@@ -129,7 +129,7 @@ $('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
-const WORKER='https://domowa-apteczka.artursykut.workers.dev/',emaId=x=>/^ema:([a-z0-9-]{1,120})$/.exec(x||'')?.[1]||'';
+const WORKER='https://domowa-apteczka.artursykut.workers.dev/',WH=location.origin+'/'===WORKER?{'x-apteczka':'1'}:{},emaId=x=>/^ema:([a-z0-9-]{1,120})$/.exec(x||'')?.[1]||'';
 const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:emaId(x)?`https://www.ema.europa.eu/pl/documents/product-information/${emaId(x)}-epar-product-information_pl.pdf`:'';
 let regP=null;
 const reg=()=>regP??=fetch('data/leki.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{const g=new Map();for(const x of d.items){x.k=norm(x[0]);for(const p of x[7])if(!g.has(p[0]))g.set(p[0],[x,p])}
@@ -274,7 +274,7 @@ const noCors=()=>{try{return Date.now()-localStorage.getItem('apt-nocors')<30*86
 // Leki dopuszczone centralnie: ulotka z EMA przez własny Worker, który widzi tylko nazwę ulotki
 async function emaLeaf(msg,PH,auto){
   const me=cur,id=me.leaf,same=()=>cur===me&&me.leaf===id;let why='';say(msg+' Pobieram ulotkę z Europejskiej Agencji Leków…','spin');
-  try{const r=await fetch(WORKER+'ema/'+emaId(id),{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(40000)});
+  try{const r=await fetch(WORKER+'ema/'+emaId(id),{credentials:'omit',referrerPolicy:'no-referrer',headers:WH,signal:AbortSignal.timeout(40000)});
     if(!r.ok)why=(await r.text()).slice(0,80);else{const b=await r.blob();if(!same())return;if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY()),e?'bad':'');return}}
   }catch(e){console.error(e);why=e?.name==='TimeoutError'?'brak odpowiedzi':'brak połączenia'}
   if(!same())return;if(auto&&AI.hasKey())return aiLook(msg);
@@ -285,7 +285,7 @@ const PURL='https://polpharma.pl/produkty/',isPol=a=>srcs(a).length===1&&a[0].ur
 async function polLeaf(msg,auto){
   const me=cur,L=me.pol,same=()=>cur===me&&me.pol===L;say(msg+' Pobieram ulotkę ze strony producenta (Polpharma)…','spin');
   for(const x of L){
-    try{const r=await fetch(WORKER+'polpharma/'+x,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(40000)});if(!same())return;
+    try{const r=await fetch(WORKER+'polpharma/'+x,{credentials:'omit',referrerPolicy:'no-referrer',headers:WH,signal:AbortSignal.timeout(40000)});if(!same())return;
       if(!r.ok||!me.eans.includes(r.headers.get('x-ean')))continue;
       const b=await r.blob();if(!same())return;if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')continue;
       const e=await useLeaf(b,me);if(!same())return;if(e)continue;
@@ -357,7 +357,8 @@ $('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Ustawienia
 
 const none=t=>{$('msg').className='';$('msg').textContent=t;$('msg').hidden=false};
 const home=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
-if(!home&&/iP(hone|ad|od)/.test(navigator.userAgent)){let no;try{no=localStorage.getItem('apt-inst')}catch{}
+if(location.hostname.endsWith('.github.io')){$('inst').innerHTML=`<b>Aplikacja ma nowy adres:</b> <a href="${WORKER}" target="_blank" rel="noopener noreferrer">domowa-apteczka.artursykut.workers.dev</a>. Leki nie przeniosą się same. Tutaj wybierz Ustawienia → Zapisz kopię, a pod nowym adresem Ustawienia → Wczytaj kopię.`;$('inst').hidden=false}
+else if(!home&&/iP(hone|ad|od)/.test(navigator.userAgent)){let no;try{no=localStorage.getItem('apt-inst')}catch{}
   if(!no){$('inst').innerHTML='<b>Dodaj aplikację do ekranu początkowego, zanim zaczniesz.</b> Stuknij Udostępnij, a potem „Do ekranu początkowego”. Inaczej Safari może skasować dane po 7 dniach bez wizyty. <button class="quiet">Rozumiem</button>';$('inst').hidden=false;$('inst').querySelector('button').onclick=()=>{$('inst').hidden=true;try{localStorage.setItem('apt-inst','1')}catch{}}}}
 try{
   await db.watch(a=>{meds=a;const first=!ready;ready=true;draw();if(first)sweep();if(a.length)navigator.storage?.persist?.().catch(()=>{})});
