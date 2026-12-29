@@ -67,7 +67,7 @@ function detail(m){
   ${m.own?`<div class="rx"><h3>Zalecenie lekarza lub własna notatka</h3><p><b>${esc(m.own)}</b></p></div>`:''}
   ${sec('Na co',clean(m.use))}
   ${dz.length?`<div><h3>Dawkowanie</h3><div class="doses">${dz.map(o=>`<div class="dose"><h4>${esc(o.who||'Dawkowanie')}</h4>${loose(o)&&/[.;] \S/.test(o.note)?`<ul>${o.note.split(/(?<=[.!?;])\s+(?=[A-ZŁŚŻŹĆ0-9])/).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`${o.dose?`<p class="amt">${esc(o.dose)}</p>`:''}${o.freq?`<p class="fr">${esc(o.freq)}</p>`:''}${o.max||o.days?`<dl>${o.max?`<dt>Maksymalnie</dt><dd class="mx">${esc(o.max)}</dd>`:''}${o.days?`<dt>Jak długo</dt><dd>${esc(o.days)}</dd>`:''}</dl>`:''}${o.note?`<p class="nt">${esc(o.note)}</p>`:''}`}</div>`).join('')}</div></div>`:''}
-  ${m.full?`<details><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
+  ${m.full?`<details${dz.length?'':' open'}><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
   ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
   ${leaf(m.leaf)?`<a class="btn" href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Otwórz oficjalną ulotkę</a>`:''}
   </div><div class="acts"><button class="main" data-ed>Edytuj</button><button data-del>Usuń</button></div>`;hyd($('d'));
@@ -140,14 +140,14 @@ function fill(x,p){
   if(p){const m=/^(\d+) (tabl|kaps|sasz|amp|plast|czop)/.exec(p[2])||/^1 \S+ ?(\d+(?:[.,]\d+)?) (ml|g)\b/.exec(p[2]);if(m){el('qty').value=m[1].replace('.',',');el('unit').value=m[2]+(/ml|^g$/.test(m[2])?'':'.')}}
   $('hits').hidden=true;leafUi();chk();
 }
-function leafUi(){const u=leaf(cur?.leaf);$('leafg').hidden=!u;if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
+function leafUi(){const u=leaf(cur?.leaf);$('leafg').hidden=$('getl').hidden=!u;if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
 let sT,hit=[];
 function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
   let r;try{r=await reg()}catch{return $('hits').hidden=true}if(!cur||norm(el('name').value)!==q)return;
   const w=q.split(/\s+/);hit=r.items.filter(x=>x.k.startsWith(q));if(hit.length<30)hit=[...hit,...r.items.filter(x=>!x.k.startsWith(q)&&w.every(y=>x.k.includes(y)||norm(x[1]).includes(y)))];hit=hit.slice(0,30);
   $('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x[0])}</b><small>${esc([x[1],x[2].toLowerCase(),x[6]].filter(Boolean).join(', '))}</small></button>`).join('');$('hits').hidden=!hit.length},180)}
-$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(b){fill(hit[b.dataset.i]);say('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
+$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(b){fill(hit[b.dataset.i]);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
 async function hyd(root){for(const i of root.querySelectorAll('img[data-ph]')){const u=await blobUrl(i.dataset.ph).catch(()=>'');if(u)i.src=u;else if(i.parentNode)i.parentNode.innerHTML=BOX}}
 
 // ---- Skaner kodów, w całości na urządzeniu
@@ -185,7 +185,7 @@ async function found(r){
   try{h=(await reg()).g.get(r.gtin)}catch{if(cur===me)say('Nie udało się wczytać listy leków. Połącz się z internetem albo wpisz dane ręcznie.','bad');return}
   if(cur!==me)return;const e=r.exp?' Termin odczytany z kodu.':' Ten kod nie zawiera terminu, wybierz go poniżej.';
   if(!h){me.gtin=r.gtin;return say('Tego kodu nie ma w rejestrze leków. Tak bywa z suplementami, kosmetykami i wyrobami medycznymi. Wpisz nazwę ręcznie.'+e)}
-  fill(...h);say('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e+(leaf(h[0][5])?' Dawkowanie dodasz z ulotki.':''));
+  fill(...h);autoLeaf('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e);
 }
 $('scan').onclick=openCam;
 $('vf').onchange=async()=>{const f=$('vf').files[0];$('vf').value='';if(!f)return;$('vm').textContent='Szukam kodu na zdjęciu…';try{const r=await dec(f,true);if(r){$('v').close();return found(r)}}catch(e){console.error(e)}$('vm').textContent='Nie widzę kodu na tym zdjęciu. Zrób je z bliska, ostro i bez odblasków.'};
@@ -204,15 +204,30 @@ function leaflet(s){
   const h=t=>flow(t).split('\n').slice(1).join('\n').trim();
   return{use:h(part(s,'^1\\.\\s*Co to jest','^2\\.\\s*Informacje')),full:h(part(s,'^3\\.\\s*Jak (?:przyjmować|stosować|podawać|zażywać|używać|brać|lek)','^4\\.\\s*Możliwe')),store:h(part(s,'^5\\.\\s*Jak przechowywać','^6\\.\\s*Zawartość')),warn:flow(part(s,'^Kiedy nie (?:przyjmować|stosować|podawać|zażywać|używać|brać)','^Ostrzeżenia i środki'))};
 }
+// Zwraca '' po sukcesie albo opis problemu. Nie nadpisuje tego, co wpisał użytkownik.
+async function useLeaf(blob,me){
+  const s=await pdfText(blob);if(cur!==me)return'';const nm=norm(el('name').value).split(/[\s,]+/)[0];
+  if(nm&&!norm(s).includes(nm))return'W ulotce nie ma nazwy „'+el('name').value+'”. Sprawdź, czy to właściwy plik.';
+  const p=leaflet(s);if(!p.full)return'Nie znalazłem w ulotce rozdziału o dawkowaniu. Może to być skan. Przepisz dawkowanie ręcznie.';
+  el('full').value=p.full.slice(0,20000);if(p.use&&(!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=p.use.slice(0,1500);
+  if(p.warn&&!el('warn').value)el('warn').value=p.warn.slice(0,4000);if(p.store&&!el('store').value)el('store').value=p.store.slice(0,300);
+  return'';
+}
+const READY='Przepisano dawkowanie z ulotki. Porównaj je z ulotką z opakowania.';
 $('pdf').onchange=async()=>{const f=$('pdf').files[0],me=cur;$('pdf').value='';if(!f||!me)return;$('e').scrollTop=0;
   if(f.size>2e7)return say('Ten plik jest za duży na ulotkę.','bad');say('Czytam ulotkę…','spin');
-  try{const s=await pdfText(f);if(cur!==me)return;const nm=norm(el('name').value).split(/[\s,]+/)[0];
-    if(nm&&!norm(s).includes(nm))return say('W tym pliku nie ma nazwy „'+el('name').value+'”. Sprawdź, czy to właściwa ulotka.','bad');
-    const p=leaflet(s);if(!p.full)return say('Nie znalazłem w tym pliku rozdziału o dawkowaniu. Może to być skan. Przepisz dawkowanie ręcznie.','bad');
-    el('full').value=p.full.slice(0,20000);if(p.use&&(!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=p.use.slice(0,1500);
-    if(p.warn&&!el('warn').value)el('warn').value=p.warn.slice(0,4000);if(p.store&&!el('store').value)el('store').value=p.store.slice(0,300);
-    say('Przepisano z ulotki dawkowanie i pozostałe rozdziały. Najważniejszą dawkę możesz wpisać w „Dawkowanie w skrócie”.')
-  }catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
+  try{const e=await useLeaf(f,me);if(cur===me)say(e||READY,e?'bad':'')}catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
+$('getl').onclick=()=>{$('e').scrollTop=0;if(el('full').value)return say('Dawkowanie z ulotki jest już wpisane. Aby pobrać je ponownie, wyczyść pole „Dawkowanie z ulotki”.');autoLeaf('')};
+// Ulotka prosto z rejestru: przeglądarka użytkownika łączy się tylko z tym jednym serwerem
+async function autoLeaf(msg){
+  const me=cur,u=leaf(me?.leaf);if(!u){say(msg+' Rejestr nie podaje ulotki, dawkowanie wpisz ręcznie.');return}
+  if(el('full').value)return say(msg);
+  say(msg+' Pobieram dawkowanie z ulotki…','spin');let why='';
+  try{const r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
+    if(!r.ok)why='HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(cur!==me||me.leaf&&leaf(me.leaf)!==u)return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY),e?'bad':'');return}}
+  }catch(e){why=e?.name==='TimeoutError'?'brak odpowiedzi':e?.name||'błąd'}
+  if(cur===me&&leaf(me.leaf)===u)say(msg+' Nie udało się pobrać ulotki automatycznie. Stuknij „Otwórz ulotkę”, zapisz PDF (na iPhonie: Udostępnij, Zachowaj w Plikach), wróć i stuknij „Wczytaj ulotkę PDF”. [kod: '+why+']','bad');
+}
 $('hand').onclick=()=>openForm({});
 F.onsubmit=async e=>{
   e.preventDefault();const v=vals(),me=cur;
