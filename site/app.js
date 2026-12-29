@@ -217,16 +217,42 @@ const READY='Przepisano dawkowanie z ulotki. Porównaj je z ulotką z opakowania
 $('pdf').onchange=async()=>{const f=$('pdf').files[0],me=cur;$('pdf').value='';if(!f||!me)return;$('e').scrollTop=0;
   if(f.size>2e7)return say('Ten plik jest za duży na ulotkę.','bad');say('Czytam ulotkę…','spin');
   try{const e=await useLeaf(f,me);if(cur===me)say(e||READY,e?'bad':'')}catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
-$('getl').onclick=()=>{$('e').scrollTop=0;if(el('full').value)return say('Dawkowanie z ulotki jest już wpisane. Aby pobrać je ponownie, wyczyść pole „Dawkowanie z ulotki”.');autoLeaf('')};
+$('getl').onclick=()=>{$('e').scrollTop=0;if(el('full').value)return say('Dawkowanie z ulotki jest już wpisane. Aby pobrać je ponownie, wyczyść pole „Dawkowanie z ulotki”.');autoLeaf('',false)};
+// ---- Zdjęcie papierowej ulotki: rozpoznawanie tekstu na urządzeniu (Tesseract), zdjęcie nie jest zapisywane
+let ocrP=null,ocrT;
+const ocr=()=>ocrP??=(async()=>{const V=new URL('vendor/ocr/',location.href).href;
+  if(!window.Tesseract)await new Promise((ok,no)=>{const x=document.createElement('script');x.src=V+'tesseract.min.js';x.onload=ok;x.onerror=()=>{x.remove();no(Error('net'))};document.head.append(x)});
+  return Tesseract.createWorker('pol',1,{workerPath:V+'worker.min.js',corePath:V+'tesseract-core-simd-lstm.wasm.js',langPath:V.slice(0,-1),workerBlobURL:false,cacheMethod:'none',errorHandler:e=>console.error(e)})})().catch(e=>{ocrP=null;throw e});
+async function gray(f){const b=await createImageBitmap(f),k=Math.min(2,2600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;const X=c.getContext('2d');X.filter='grayscale(1)';X.drawImage(b,0,0,c.width,c.height);b.close();return c}
+const DOUBT='(?)',OCRN='Odczytane ze zdjęcia. Sprawdź każdą liczbę z ulotką.';
+$('lph').onchange=async()=>{const fs=[...$('lph').files].slice(0,4),me=cur;$('lph').value='';if(!fs.length||!me)return;$('e').scrollTop=0;clearTimeout(ocrT);
+  try{say('Przygotowuję czytnik tekstu. Za pierwszym razem pobiera ok. 7 MB…','spin');const w=await ocr();let t='',conf=0;
+    for(const[i,f]of fs.entries()){if(cur!==me)return;say('Czytam zdjęcie '+(i+1)+' z '+fs.length+'…','spin');
+      const{data}=await w.recognize(await gray(f),{rotateAuto:true},{text:true,blocks:true});conf+=data.confidence/fs.length;
+      for(const b of data.blocks||[])for(const p of b.paragraphs){for(const l of p.lines)t+=l.words.map(x=>x.text+(/\d/.test(x.text)&&x.confidence<85?DOUBT:'')).join(' ')+'\n'}}
+    if(cur!==me)return;t=t.replace(/ +/g,' ').trim();
+    if(conf<55||t.replace(/[^\p{L}]/gu,'').length<40)return say('Tekst na zdjęciu jest nieczytelny. Zrób je z bliska, prosto z góry i w dobrym świetle, obejmując jedną kolumnę.','bad');
+    const a=/^.{0,3}3[.,]\s*Jak\b.*$/im.exec(t);if(a)t=t.slice(a.index+a[0].length);const z=/^.{0,3}4[.,]\s*Mo[żz]liwe/im.exec(t);if(z)t=t.slice(0,z.index);
+    const old=el('full').value.replace(OCRN,'').trim();el('full').value=(OCRN+'\n'+(old?old+'\n':'')+flow(t)).slice(0,20000);
+    say('Przepisano tekst ze zdjęcia. Odczyt może pomylić cyfry: porównaj każdą dawkę z ulotką.'+(t.includes(DOUBT)?' Niepewne liczby mają znak (?).':''),'bad');
+  }catch(e){console.error(e);if(cur===me)say(e?.message==='net'||!navigator.onLine?'Czytnik tekstu nie został jeszcze pobrany. Połącz się z internetem i spróbuj ponownie.':'Nie udało się odczytać zdjęcia. Spróbuj ponownie albo wpisz dawkowanie ręcznie.','bad')}
+  finally{ocrT=setTimeout(()=>{ocrP?.then(w=>w.terminate()).catch(()=>{});ocrP=null},120000)}};
 // Ulotka prosto z rejestru: przeglądarka użytkownika łączy się tylko z tym jednym serwerem
-async function autoLeaf(msg){
-  const me=cur,u=leaf(me?.leaf);if(!u){say(msg+' Rejestr nie podaje ulotki, dawkowanie wpisz ręcznie.');return}
-  if(el('full').value)return say(msg);
-  say(msg+' Pobieram dawkowanie z ulotki…','spin');let why='';
-  try{const r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)});
-    if(!r.ok)why='HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(cur!==me||me.leaf&&leaf(me.leaf)!==u)return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY),e?'bad':'');return}}
-  }catch(e){why=e?.name==='TimeoutError'?'brak odpowiedzi':e?.name||'błąd'}
-  if(cur===me&&leaf(me.leaf)===u)say(msg+' Nie udało się pobrać ulotki automatycznie. Stuknij „Otwórz ulotkę”, zapisz PDF (na iPhonie: Udostępnij, Zachowaj w Plikach), wróć i stuknij „Wczytaj ulotkę PDF”. [kod: '+why+']','bad');
+const noCors=()=>{try{return Date.now()-localStorage.getItem('apt-nocors')<30*864e5}catch{return false}};
+async function autoLeaf(msg,auto=true){
+  const me=cur,u=leaf(me?.leaf),PH=' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
+  if(el('full').value)return say(msg);if(!u)return say(msg+PH);
+  if(auto&&noCors())return say(msg+PH);
+  say(msg+' Pobieram dawkowanie z ulotki…','spin');let why='',same=()=>cur===me&&leaf(me.leaf)===u;
+  try{let r;try{r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)})}
+    catch(e){if(e?.name!=='TypeError')throw e;
+      // Odpowiedź bez zgody rejestru jest dla strony nieczytelna; ta próba mówi tylko, czy serwer odpowiada
+      const up=await fetch(u,{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)}).then(()=>1,()=>0);
+      if(up)try{localStorage.setItem('apt-nocors',String(Date.now()))}catch{}
+      if(same())say(msg+(up?' Rejestr leków nie pozwala aplikacjom pobierać ulotek.':' Rejestr leków nie odpowiada.')+PH,'bad');return}
+    if(!r.ok)why='HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(!same())return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY),e?'bad':'');return}}
+  }catch(e){console.error(e);why=e?.name==='TimeoutError'?'brak odpowiedzi':'odczyt: '+String(e?.message||e?.name).slice(0,80)}
+  if(same())say(msg+' Nie udało się odczytać ulotki z rejestru.'+PH+' [kod: '+why+']','bad');
 }
 $('hand').onclick=()=>openForm({});
 F.onsubmit=async e=>{

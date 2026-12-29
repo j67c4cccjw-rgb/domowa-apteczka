@@ -4,7 +4,7 @@ Bezpłatny organizer domowych leków. Działa w przeglądarce, na iPhonie i Andr
 
 - Skanuje kod kreskowy lub kwadratowy (DataMatrix) i rozpoznaje lek w Rejestrze Produktów Leczniczych.
 - Z kodu DataMatrix odczytuje termin ważności.
-- Dawkowanie przepisuje dosłownie z ulotki: próbuje pobrać ją z rejestru, a jeśli się nie uda, czyta PDF wskazany przez użytkownika.
+- Dawkowanie przepisuje dosłownie z ulotki: próbuje pobrać ją z rejestru, a jeśli się nie uda, czyta PDF wskazany przez użytkownika albo zdjęcie papierowej ulotki (rozpoznawanie tekstu na urządzeniu).
 - Ostrzega o terminach i o lekach z tą samą substancją czynną.
 
 ## Publikacja na GitHub Pages
@@ -19,7 +19,7 @@ Rejestr leków odświeża się codziennie. GitHub wyłącza harmonogram po 60 dn
 
 - Nie ma serwera, kont, kluczy ani statystyk. Spis leków i zdjęcia zostają w IndexedDB na urządzeniu.
 - Content-Security-Policy pozwala kodowi strony łączyć się tylko z własnym serwerem i z rejestrem leków (ulotki).
-- Skaner i czytnik PDF są w repozytorium (`site/vendor`), bez zewnętrznych CDN. Wersje: zxing-wasm 3.1.9, pdfjs-dist 6.5.438, Onest 6.0.1.
+- Skaner i czytnik PDF są w repozytorium (`site/vendor`), bez zewnętrznych CDN. Wersje: zxing-wasm 3.1.9, pdfjs-dist 6.5.438, tesseract.js 7.0.0 z danymi pol 4.0.0_best_int, Onest 6.0.1.
 - Kopia zapasowa może być zaszyfrowana hasłem (PBKDF2, AES-256-GCM).
 - Akcje GitHub są przypięte do konkretnych commitów i mają minimalne uprawnienia.
 
