@@ -34,3 +34,7 @@ Rejestr Produktów Leczniczych, dane.gov.pl, licencja CC BY 4.0, przetworzone pr
 
     npx serve site
     node build/data.mjs   # odświeża dane
+
+## Worker z ulotkami (opcjonalny)
+
+`worker/index.js` to mały Cloudflare Worker, który przekazuje aplikacji ulotki z rejestru. Przyjmuje tylko adresy ulotek i tylko z tej aplikacji, nie prowadzi logów. W Cloudflare: **Workers & Pages → Create → Import a repository**, polecenie wdrożenia `npx wrangler deploy`. Po wdrożeniu główny adres Workera pokazuje, czy rejestr wydaje ulotki.
