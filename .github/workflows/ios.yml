@@ -33,7 +33,7 @@ jobs:
           mkdir -p obrazy; B=io.github.j67c4cccjw-rgb.apteczka
           for t in light dark; do
             xcrun simctl ui "$ID" appearance $t; xcrun simctl terminate "$ID" $B || true
-            xcrun simctl launch "$ID" $B; sleep 6; xcrun simctl io "$ID" screenshot obrazy/$t.png
+            xcrun simctl launch "$ID" $B; sleep 25; xcrun simctl io "$ID" screenshot obrazy/$t.png
             sips -Z 1100 -s format jpeg -s formatOptions 45 obrazy/$t.png --out m.jpg >/dev/null; echo "OBRAZ $t $(base64 -i m.jpg | tr -d '\n')" # podgląd w dzienniku
           done
       - name: Plik do instalacji (bez podpisu Apple)
