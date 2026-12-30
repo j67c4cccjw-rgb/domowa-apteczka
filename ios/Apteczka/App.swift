@@ -10,6 +10,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: scene)
+        w.backgroundColor = WebController.tlo
         w.rootViewController = WebController()
         w.makeKeyAndVisible()
         window = w
@@ -19,7 +20,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidEnterBackground(_ scene: UIScene) {
         guard let window, cover == nil else { return }
         let v = UIView(frame: window.bounds)
-        v.backgroundColor = UIColor(named: "Tlo")
+        v.backgroundColor = WebController.tlo
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         window.addSubview(v)
         cover = v

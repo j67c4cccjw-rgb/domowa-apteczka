@@ -21,7 +21,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(max((x['name']=='iPhone 16',k,x['udid']) for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone'))[2])")
           echo "ID=$ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
           xcodebuild test -project Apteczka.xcodeproj -scheme Apteczka -destination "id=$ID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || ZLE=1

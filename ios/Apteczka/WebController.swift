@@ -3,6 +3,8 @@ import WebKit
 
 /// Pokazuje aplikację z plików zapisanych w środku (folder site). Żadna strona z internetu nie otwiera się w tym oknie.
 final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    // Tło strony, widoczne pod paskiem stanu i przy dolnej krawędzi
+    static let tlo = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 13 / 255, green: 16 / 255, blue: 32 / 255, alpha: 1) : .white }
     static let home = URL(string: "apteczka://app/")!
     private(set) var web: WKWebView!
     private var saved: [ObjectIdentifier: URL] = [:]
@@ -19,12 +21,20 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         web.allowsLinkPreview = false
         web.allowsBackForwardNavigationGestures = true
         web.isOpaque = false
-        web.backgroundColor = UIColor(named: "Tlo")
-        web.scrollView.backgroundColor = UIColor(named: "Tlo")
+        web.backgroundColor = Self.tlo
+        web.scrollView.backgroundColor = Self.tlo
         #if DEBUG
         web.isInspectable = true
         #endif
-        view = web
+        view = UIView()
+        view.backgroundColor = Self.tlo
+        web.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(web)
+        // Pasek stanu zostaje nad stroną. Dół strona obsługuje sama (safe-area-inset-bottom).
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
     }
     override func viewDidLoad() {
         super.viewDidLoad()

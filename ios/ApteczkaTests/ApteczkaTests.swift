@@ -11,7 +11,7 @@ final class ApteczkaTests: XCTestCase {
         continueAfterFailure = false
         let w = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
         c = try XCTUnwrap(w.rootViewController as? WebController)
-        try await until("!document.getElementById('bar').hidden")
+        try await until("!document.getElementById('bar').hidden", 180) // pierwszy start w zimnym symulatorze trwa długo
     }
     @discardableResult private func js(_ s: String, _ a: [String: Any] = [:]) async throws -> Any? { try await c.web.callAsyncJavaScript(s, arguments: a, contentWorld: .page) }
     private func until(_ s: String, _ sec: Double = 40, line: UInt = #line) async throws {
@@ -42,6 +42,8 @@ final class ApteczkaTests: XCTestCase {
     func test1Podstawy() async throws {
         let s = try await text("[isSecureContext,!!crypto.subtle,!!indexedDB,location.origin,!!navigator.mediaDevices?.getUserMedia,!!navigator.canShare,document.getElementById('ver').textContent,document.getElementById('inst').hidden]")
         log(s)
+        let w = try XCTUnwrap(c.view.window)
+        log("ekran \(w.bounds.size), marginesy \(w.safeAreaInsets), kolor ekranu startowego: \(UIColor(named: "Tlo") != nil), styl paska: \(w.windowScene?.statusBarManager?.statusBarStyle.rawValue ?? -1), motyw: \(w.traitCollection.userInterfaceStyle.rawValue)")
         XCTAssertTrue(s.hasPrefix("true,true,true,"), s)
         XCTAssertTrue(s.hasSuffix("(iPhone),true"), s)
         for p in ["/../Info.plist", "/%2e%2e/Info.plist", "/ema/../x", "/status", "/.git"] {
