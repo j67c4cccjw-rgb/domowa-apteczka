@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>Apteczka</string>
+<key>CFBundleDevelopmentRegion</key><string>pl</string>
+<key>CFBundleLocalizations</key><array><string>pl</string></array>
+<key>LSApplicationCategoryType</key><string>public.app-category.medical</string>
+<key>NSCameraUsageDescription</key><string>Aparat skanuje kod z opakowania i fotografuje ulotkę lub etykietę. Obraz jest przetwarzany tylko na tym iPhonie.</string>
+<key>NSPhotoLibraryAddUsageDescription</key><string>Potrzebne tylko, gdy zapisujesz plik z aplikacji w Zdjęciach.</string>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Tlo</string></dict>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string><key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+</dict></array></dict></dict>
+</dict></plist>

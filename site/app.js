@@ -144,7 +144,8 @@ $('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
-const WORKER='https://domowa-apteczka.artursykut.workers.dev/',WH=location.origin+'/'===WORKER?{'x-apteczka':'1'}:{},emaId=x=>/^ema:([a-z0-9-]{1,120})$/.exec(x||'')?.[1]||'';
+// W aplikacji na iPhone'a (ios/) pliki i ulotki podaje część natywna pod adresem apteczka://app/
+const IOSAPP=location.protocol==='apteczka:',WORKER=IOSAPP?'apteczka://app/':'https://domowa-apteczka.artursykut.workers.dev/',WH=location.origin+'/'===WORKER?{'x-apteczka':'1'}:{},emaId=x=>/^ema:([a-z0-9-]{1,120})$/.exec(x||'')?.[1]||'';
 const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:emaId(x)?`https://www.ema.europa.eu/pl/documents/product-information/${emaId(x)}-epar-product-information_pl.pdf`:'';
 // Nazwy suplementów zgłoszonych do GIS (dane.gov.pl, CC0). Pobierane dopiero w trybie „Suplement”.
 let supP=null;
@@ -317,13 +318,13 @@ async function polLeaf(msg,auto){
   if(same()){me.pol=null;return autoLeaf(msg,auto)}
 }
 async function autoLeaf(msg,auto=true){
-  const me=cur,u=leaf(me?.leaf),PH=' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
+  const me=cur,u=IOSAPP?leaf(me?.leaf)?.replace(BASE,WORKER+'rejestr/'):leaf(me?.leaf),PH=' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
   if(me?.pol?.length&&!el('full').value)return polLeaf(msg,auto);
   if(emaId(me?.leaf)&&!el('full').value)return emaLeaf(msg,PH,auto);
   if(auto&&AI.hasKey())return aiLook(msg);
   if(el('full').value)return say(msg);if(!u)return say(msg+PH);
-  if(auto&&noCors())return say(msg+PH);
-  say(msg+' Pobieram dawkowanie z ulotki…','spin');let why='',same=()=>cur===me&&leaf(me.leaf)===u;
+  if(auto&&!IOSAPP&&noCors())return say(msg+PH);
+  say(msg+' Pobieram dawkowanie z ulotki…','spin');let why='',lf=me.leaf,same=()=>cur===me&&me.leaf===lf;
   try{let r;try{r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)})}
     catch(e){if(e?.name!=='TypeError')throw e;
       // Odpowiedź bez zgody rejestru jest dla strony nieczytelna; ta próba mówi tylko, czy serwer odpowiada
@@ -361,7 +362,7 @@ async function save(name,data,type){
 }
 // ---- Kopia zapasowa i dane
 const zm=z=>`<div class="zm"><b>${esc(z.v)}</b> <small>${esc(z.d)}</small><ul>${z.t.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
-$('ver').textContent='Wersja '+WERSJA;
+$('ver').textContent='Wersja '+WERSJA+(IOSAPP?' (iPhone)':'');
 $('ver').onclick=()=>{$('more').click();$('wer').scrollIntoView()};
 $('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Ustawienia</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
 <h2>Claude (opcjonalnie)</h2><p>Z własnym kluczem API Claude sam zbierze dawkowanie z internetu po rozpoznaniu leku. Płacisz za użycie na swoim koncie API. Wysyłane są tylko nazwa, moc, postać, substancja i adres ulotki.</p><div id="aik" style="display:grid;gap:10px"></div><p id="am" class="note" role="status" hidden></p>
@@ -382,7 +383,7 @@ $('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Ustawienia
   $('s').onclose=()=>{$('s').innerHTML=''};$('s').showModal()};
 
 const none=t=>{$('msg').className='';$('msg').textContent=t;$('msg').hidden=false};
-const home=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+const home=IOSAPP||matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 if(location.hostname.endsWith('.github.io')){$('inst').innerHTML=`<b>Aplikacja ma nowy adres:</b> <a href="${WORKER}" target="_blank" rel="noopener noreferrer">domowa-apteczka.artursykut.workers.dev</a>. Leki nie przeniosą się same. Tutaj wybierz Ustawienia → Zapisz kopię, a pod nowym adresem Ustawienia → Wczytaj kopię.`;$('inst').hidden=false}
 else if(!home&&/iP(hone|ad|od)/.test(navigator.userAgent)){let no;try{no=localStorage.getItem('apt-inst')}catch{}
   if(!no){$('inst').innerHTML='<b>Dodaj aplikację do ekranu początkowego, zanim zaczniesz.</b> Stuknij Udostępnij, a potem „Do ekranu początkowego”. Inaczej Safari może skasować dane po 7 dniach bez wizyty. <button class="quiet">Rozumiem</button>';$('inst').hidden=false;$('inst').querySelector('button').onclick=()=>{$('inst').hidden=true;try{localStorage.setItem('apt-inst','1')}catch{}}}}

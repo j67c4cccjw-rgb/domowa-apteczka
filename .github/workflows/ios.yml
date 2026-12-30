@@ -1,0 +1,61 @@
+name: Aplikacja iPhone
+on:
+  push:
+    branches: [main, 'ios-**']
+    paths: ['ios/**', 'site/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency: {group: 'ios-${{ github.ref }}', cancel-in-progress: true}
+jobs:
+  budowa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions: {contents: read}
+    outputs: {wersja: '${{ steps.w.outputs.wersja }}'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - id: w
+        run: echo "wersja=$(sed -n "s/^  {v:'\([0-9.]*\)'.*/\1/p" site/wersja.js | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Test w symulatorze iPhone'a
+        working-directory: ios
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          echo "ID=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
+          xcodebuild test -project Apteczka.xcodeproj -scheme Apteczka -destination "id=$ID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > test.log 2>&1 || ZLE=1
+          grep -E "APTECZKA OK|error:|Test Case.*(passed|failed)|TEST (SUCCEEDED|FAILED|BUILD)|warning: .*\.swift" test.log | sort -u | cut -c1-600 | head -80
+          exit ${ZLE:-0}
+      - name: Zdjęcia ekranu
+        if: always() && env.ID != ''
+        run: |
+          mkdir -p obrazy; B=io.github.j67c4cccjw-rgb.apteczka
+          for t in light dark; do
+            xcrun simctl ui "$ID" appearance $t; xcrun simctl terminate "$ID" $B || true
+            xcrun simctl launch "$ID" $B; sleep 6; xcrun simctl io "$ID" screenshot obrazy/$t.png
+          done
+      - name: Plik do instalacji (bez podpisu Apple)
+        working-directory: ios
+        env: {W: '${{ steps.w.outputs.wersja }}'}
+        run: |
+          xcodebuild build -project Apteczka.xcodeproj -scheme Apteczka -configuration Release -destination 'generic/platform=iOS' -derivedDataPath rel CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$W" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" -quiet
+          mkdir -p ipa/Payload; cp -R rel/Build/Products/Release-iphoneos/Apteczka.app ipa/Payload/
+          plutil -p ipa/Payload/Apteczka.app/Info.plist | grep -E "Version|Identifier|Camera"
+          (cd ipa && zip -qry ../../Apteczka.ipa Payload); ls -la ../Apteczka.ipa
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with: {name: apteczka, path: "Apteczka.ipa\nobrazy/\nios/test.log", retention-days: 14}
+  wydanie:
+    if: github.ref == 'refs/heads/main'
+    needs: budowa
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: {name: apteczka}
+      - env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', T: 'ios-${{ needs.budowa.outputs.wersja }}'}
+        run: |
+          if gh release view "$T" >/dev/null 2>&1; then gh release upload "$T" Apteczka.ipa --clobber
+          else gh release create "$T" Apteczka.ipa --target "$GITHUB_SHA" --title "Aplikacja na iPhone'a ${T#ios-}" --notes "Plik bez podpisu Apple. Przed instalacją trzeba go podpisać własnym kontem Apple. Instrukcja: ios/README.md"; fi

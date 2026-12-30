@@ -1,1 +1,6 @@
 .wrangler/
+ios/dd/
+ios/rel/
+ios/ipa/
+*.ipa
+xcuserdata/
