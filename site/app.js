@@ -104,7 +104,7 @@ const isSup=()=>cur?.kind==='sup';
 function kindUi(){const u=isSup();for(const b of $('kind').children)b.setAttribute('aria-pressed',(b.dataset.kind==='sup')===u);
   $('eh').textContent=cur.id?(u?'Edycja suplementu':'Edycja leku'):u?'Nowy suplement':'Nowy lek';
   $('nameL').textContent=u?'Nazwa suplementu (podpowiedzi z rejestru GIS)':'Nazwa leku (podpowiedzi z rejestru)';$('subL').textContent=u?'Składniki, np. witamina D, magnez':'Substancja czynna';
-  $('lphL').textContent=u?'Sfotografuj etykietę':'Sfotografuj dawkowanie z ulotki';$('fullL').textContent=u?'Porcja i sposób użycia z etykiety':'Dawkowanie z ulotki (pełny tekst)'}
+  leafUi();$('lphL').textContent=u?'Sfotografuj etykietę':'Sfotografuj dawkowanie z ulotki';$('fullL').textContent=u?'Porcja i sposób użycia z etykiety':'Dawkowanie z ulotki (pełny tekst)'}
 function setKind(k){if(!cur||cur.kind===k)return;cur.kind=k;$('hits').hidden=true;const c=el('cat');
   if(k){Object.assign(cur,{pol:null,eans:null,src:[],atc:'',rp:'',leaf:''});if(c.value==='Inne')c.value='Witaminy i suplementy';sup().catch(()=>{})}else if(c.value==='Witaminy i suplementy')c.value='Inne';
   leafUi();kindUi();chk()}
@@ -168,7 +168,7 @@ function fill(x,p){
   $('hits').hidden=true;leafUi();chk();
 }
 const srcs=a=>(Array.isArray(a)?a:[]).filter(x=>/^https?:\/\//.test(x?.url||'')&&URL.canParse(x.url)).slice(0,5);
-function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!emaId(cur?.leaf)&&!cur?.pol?.length;if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
+function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!isSup()&&!emaId(cur?.leaf)&&!cur?.pol?.length;$('getl').textContent=isSup()?'Pobierz porcję z internetu':'Pobierz dawkowanie z ulotki';if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
 let sT,hit=[];
 function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
@@ -178,7 +178,7 @@ function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   let r;try{r=await reg()}catch{return $('hits').hidden=true}if(!cur||norm(el('name').value)!==q)return;
   const w=q.split(/\s+/);hit=r.items.filter(x=>x.k.startsWith(q));if(hit.length<30)hit=[...hit,...r.items.filter(x=>!x.k.startsWith(q)&&w.every(y=>x.k.includes(y)||norm(x[1]).includes(y)))];hit=hit.slice(0,30);
   $('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x[0])}</b><small>${esc([x[1],x[2].toLowerCase(),x[6]].filter(Boolean).join(', '))}</small></button>`).join('');$('hits').hidden=!hit.length},180)}
-$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const x=hit[b.dataset.i];if(x.sp)return supLeaf(x.sp,'Wybrano: '+x.sp[0].replace(/\.$/,'')+'.');if(typeof x==='string'){el('name').value=x;$('hits').hidden=true;chk();say('Nazwa z rejestru GIS. Teraz stuknij „Sfotografuj etykietę”, a aplikacja przepisze porcję, składniki i ostrzeżenia.')}else{fill(x);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
+$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const x=hit[b.dataset.i];if(x.sp)return supLeaf(x.sp,'Wybrano: '+x.sp[0].replace(/\.$/,'')+'.');if(typeof x==='string'){el('name').value=x;$('hits').hidden=true;chk();supFind('Nazwa z rejestru GIS.')}else{fill(x);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
 async function hyd(root){for(const i of root.querySelectorAll('img[data-ph]')){const u=await blobUrl(i.dataset.ph).catch(()=>'');if(u)i.src=u;else if(i.parentNode)i.parentNode.innerHTML=BOX}}
 
 // ---- Skaner kodów, w całości na urządzeniu
@@ -249,7 +249,7 @@ const READY=()=>'Przepisano dawkowanie z ulotki. '+(odd?'Uwaga: w ulotce podano 
 $('pdf').onchange=async()=>{const f=$('pdf').files[0],me=cur;$('pdf').value='';if(!f||!me)return;$('e').scrollTop=0;
   if(f.size>2e7)return say('Ten plik jest za duży na ulotkę.','bad');say('Czytam ulotkę…','spin');
   try{const e=await useLeaf(f,me);if(cur===me)say(e||READY(),e?'bad':'')}catch(e){console.error(e);if(cur===me)say('Nie udało się odczytać tego pliku PDF. Przepisz dawkowanie ręcznie.','bad')}};
-$('getl').onclick=()=>{$('e').scrollTop=0;if(el('full').value)return say('Dawkowanie z ulotki jest już wpisane. Aby pobrać je ponownie, wyczyść pole „Dawkowanie z ulotki”.');autoLeaf('',false)};
+$('getl').onclick=()=>{$('e').scrollTop=0;if(isSup())return supFind('',true);if(el('full').value)return say('Dawkowanie z ulotki jest już wpisane. Aby pobrać je ponownie, wyczyść pole „Dawkowanie z ulotki”.');autoLeaf('',false)};
 // ---- Zdjęcie papierowej ulotki: rozpoznawanie tekstu na urządzeniu (Tesseract), zdjęcie nie jest zapisywane
 let ocrP=null,ocrT;
 const ocr=()=>ocrP??=(async()=>{const V=new URL('vendor/ocr/',location.href).href;
@@ -320,6 +320,18 @@ async function polLeaf(msg,auto){
     }catch(e){console.error(e);if(!same())return;if(e?.name==='TypeError')break}
   }
   if(same()){me.pol=null;return autoLeaf(msg,auto)}
+}
+// Szuka porcji po samej nazwie. Pewne dopasowanie to nazwa identyczna bez wielkości opakowania, bo np. „Żuravit” i „Żuravit Forte” mają inne porcje.
+const spCore=x=>norm(x).replace(/\s+x\s*\d.*$/,'').replace(/[^\p{L}\d]+/gu,' ').trim();
+async function supFind(msg,ask){
+  const me=cur,n=el('name').value.trim(),t=msg?msg+' ':'';if(!n){say('Najpierw wpisz nazwę suplementu.','bad');return el('name').focus()}
+  if(ask&&el('full').value.trim())return say('Porcja jest już wpisana. Aby pobrać ją ponownie, wyczyść pole „Porcja i sposób użycia”.');
+  const L=await sp();if(cur!==me||!isSup()||el('name').value.trim()!==n)return;const k=spCore(n),w=k.split(' '),same=L.filter(x=>x[0]===n||spCore(x[0])===k);
+  if(same.length)return supLeaf(same.find(x=>'0'+x[1]===me.gtin)||same[0],'Znaleziono: '+same[0][0].replace(/\.$/,'')+'.');
+  const near=L.filter(x=>{const c=' '+spCore(x[0])+' ';return w.every(y=>c.includes(' '+y))});
+  if(near.length){clearTimeout(sT);hit=near.map(x=>({sp:x}));$('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x.sp[0])}</b><small>z porcją ze strony producenta</small></button>`).join('');$('hits').hidden=false;return say(t+'Wybierz z listy pod nazwą dokładnie ten produkt, który masz, a porcja się pobierze.')}
+  if(AI.hasKey())return aiLook(msg||'');
+  say(t+'Tego producenta nie ma w bezpłatnych źródłach, więc porcji nie da się pobrać. Stuknij „Sfotografuj etykietę”, a aplikacja przepisze porcję, składniki i ostrzeżenia.','bad');
 }
 // Suplement Polpharmy: porcja, składniki, ostrzeżenia i przechowywanie ze strony producenta. Kod na stronie musi się zgadzać.
 async function supLeaf([name,ean,slug],msg){
