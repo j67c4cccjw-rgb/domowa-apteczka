@@ -1,5 +1,6 @@
 // Historia zmian, najnowsza na górze. Pierwszy wpis to bieżąca wersja: dopisz nowy przy każdej zmianie widocznej w aplikacji.
 export const ZMIANY=[
+  {v:'1.14',d:'30.12.2026',t:['Szyfrowana synchronizacja między urządzeniami. Włączysz ją w Ustawieniach.','Przypomnienia o kończących się terminach ważności, także przy zamkniętej aplikacji.']},
   {v:'1.13',d:'30.12.2026',t:['Osobna aplikacja na iPhone’a. Sama pobiera ulotki także prosto z rejestru leków.']},
   {v:'1.12',d:'30.12.2026',t:['Gdy nie da się pobrać dawkowania, aplikacja prosi w tym samym oknie o porcję na dzień dla dzieci, nastolatków i dorosłych.']},
   {v:'1.11',d:'30.12.2026',t:['Suplementy: przycisk „Pobierz porcję z internetu”, także dla zapisanych wpisów. Aplikacja mówi wprost, gdy producent nie udostępnia porcji.']},

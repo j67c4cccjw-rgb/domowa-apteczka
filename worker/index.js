@@ -1,6 +1,8 @@
 // Cloudflare Worker: wydaje pliki aplikacji (site/) i przekazuje jej pojedyncze ulotki z Europejskiej Agencji Leków, ze strony Polpharmy i z Rejestru Produktów Leczniczych.
 // Nie jest otwartym proxy: przyjmuje wyłącznie ścieżki ulotek i łączy się tylko z tymi serwerami.
 import {supplement} from './suplement.js';
+import {dane as prywatne} from './skrytka.js';
+export {Skrytka,Przypomnienie,Centrala} from './skrytka.js';
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
 const APP='https://j67c4cccjw-rgb.github.io';
 const PATH=/^\/ulotka\/(\d{1,9}\/(?:leaflet|package-leaflet-and-labelling|parallel-import-files\/(?:LEAFLET|LEAFLET_AND_LABELLING)\/public))$/;
@@ -55,6 +57,7 @@ async function status(){
 export default{async fetch(req,env){
   const u=new URL(req.url),o=req.headers.get('origin'),cors=o===APP?{'access-control-allow-origin':APP}:{};
   if(o&&o!==APP&&o!==u.origin)return reply(403,'Niedozwolona strona');
+  const pr=await prywatne(req,env,u);if(pr)return pr;
   if(req.method!=='GET'&&req.method!=='HEAD')return reply(405,'Tylko GET',{allow:'GET, HEAD',...cors});
   if(u.pathname==='/')return env.ASSETS.fetch(new Request(new URL('/index.html',u),req));
   if(Object.hasOwn(DATA,u.pathname))return dane(req,env,u.pathname);

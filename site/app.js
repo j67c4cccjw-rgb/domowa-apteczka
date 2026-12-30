@@ -1,7 +1,9 @@
 import {WERSJA,ZMIANY} from './wersja.js';
 import {leaflet,pick,flow,label,nutrients} from './ulotka.js';
 import * as AI from './claude.js';
-import {db,as,blobUrl,wipe,dump,restore} from './store.js';
+import {db,as,blobUrl,wipe,dump,restore,watchChanges} from './store.js';
+import * as SY from './sync.js';
+import * as PR from './przypomnij.js';
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const CATS={'Ból i gorączka':'#e23b4c','Przeziębienie i gardło':'#2f6fed','Alergia':'#b05cd6','Żołądek i jelita':'#e07a10','Skóra i rany':'#12a08c','Serce i ciśnienie':'#a3123f','Antybiotyki':'#5b4fd0','Oczy i uszy':'#1597c4','Witaminy i suplementy':'#c79a00','Inne':'#6b7390'};
 const MON='styczeń,luty,marzec,kwiecień,maj,czerwiec,lipiec,sierpień,wrzesień,październik,listopad,grudzień'.split(',');
@@ -88,7 +90,7 @@ $('d').onclick=async e=>{
   if('x' in b.dataset)return $('d').close();if(!m)return;
   if('zoom' in b.dataset)b.parentNode.classList.toggle('big');
   else if('ed' in b.dataset){$('d').close();openForm({...m})}
-  else if('del' in b.dataset){$('d').close();const{id,...old}=m;try{await db.doc('meds/'+id).delete();bin(old.photo);toast('Usunięto: '+m.name,'Cofnij',()=>db.doc('meds/'+id).set(old).catch(x=>toast(dbErr(x))))}catch(x){toast(dbErr(x))}}
+  else if('del' in b.dataset){$('d').close();const{id,...old}=m;try{await SY.gone(id);await db.doc('meds/'+id).delete();bin(old.photo);toast('Usunięto: '+m.name,'Cofnij',()=>SY.back(id).then(()=>db.doc('meds/'+id).set(old)).catch(x=>toast(dbErr(x))))}catch(x){toast(dbErr(x))}}
   else if(b.dataset.q&&!qBusy){qBusy=true;try{await db.doc('meds/'+m.id).update({qty:Math.max(0,Math.round((+m.qty+ +b.dataset.q)*100)/100)})}catch(x){toast(dbErr(x))}qBusy=false}
 };
 $('d').onclose=()=>{view=null};
@@ -207,15 +209,16 @@ function gs1(t){ // DataMatrix GS1: 01 GTIN, 17 termin RRMMDD, 10 seria, 21 nume
   return{gtin:o.gtin,exp:m?okExp(`20${m[1]}-${m[2]}${m[3]==='00'?'':'-'+m[3]}`):''};
 }
 const okCheck=g=>{let s=0;for(let i=0;i<13;i++)s+=+g[i]*(i%2?1:3);return(10-s%10)%10===+g[13]};
-function parse(r){let o=null;if(r.format==='DataMatrix')o=gs1(r.text);else if(/^\d{13}$/.test(r.text))o={gtin:'0'+r.text,exp:''};return o&&okCheck(o.gtin)?o:null}
+function parse(r){let o=null;if(r.format==='QRCode')return/^APTECZKA:/.test(r.text)?{link:r.text}:null;if(r.format==='DataMatrix')o=gs1(r.text);else if(/^\d{13}$/.test(r.text))o={gtin:'0'+r.text,exp:''};return o&&okCheck(o.gtin)?o:null}
+let pair=null; // skanowanie kodu z drugiego urządzenia zamiast kodu leku
 const dec=async(img,hard)=>{const Z=window.ZXingWASM;Z.prepareZXingModule({overrides:{locateFile:f=>'vendor/'+f}});
-  const a=(await Z.readBarcodes(img,{formats:['DataMatrix','EAN13'],tryHarder:!!hard,textMode:'Plain',maxNumberOfSymbols:4})).filter(r=>r.isValid!==false).map(parse).filter(Boolean);return a.find(x=>x.exp)||a[0]||null};
+  const a=(await Z.readBarcodes(img,{formats:pair?['QRCode']:['DataMatrix','EAN13'],tryHarder:!!hard,textMode:'Plain',maxNumberOfSymbols:4})).filter(r=>r.isValid!==false).map(parse).filter(Boolean);return a.find(x=>x.exp)||a[0]||null};
 let cam=null,camN=0;
 const camStop=()=>{camN++;cam?.getTracks().forEach(t=>t.stop());cam=null;$('vid').srcObject=null};
-$('v').onclose=camStop;$('vx').onclick=()=>$('v').close();
+$('v').onclose=()=>{camStop();pair=null};$('vx').onclick=()=>$('v').close();
 const VM=$('vm').textContent;
 async function openCam(){
-  $('vm').textContent=VM;$('v').showModal();const n=++camN;reg().catch(()=>{});
+  $('vh').textContent=pair?'Połącz urządzenia':'Skanuj kod';$('vm').textContent=pair?'Pokaż kod QR z drugiego urządzenia.':VM;$('v').showModal();const n=++camN;reg().catch(()=>{});
   try{const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});if(n!==camN)return s.getTracks().forEach(t=>t.stop());cam=s;$('vid').srcObject=s;await $('vid').play()}
   catch(e){if(n===camN)$('vm').textContent=e?.name==='NotAllowedError'?'Brak zgody na aparat. Włącz ją w ustawieniach przeglądarki albo wybierz zdjęcie kodu.':'Aparat jest niedostępny. Wybierz zdjęcie kodu.';return}
   const c=document.createElement('canvas'),X=c.getContext('2d',{willReadFrequently:true});let first=null,t0=0;
@@ -223,6 +226,7 @@ async function openCam(){
     if(v.videoWidth){const k=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));c.width=v.videoWidth*k;c.height=v.videoHeight*k;X.drawImage(v,0,0,c.width,c.height);
       try{r=await dec(X.getImageData(0,0,c.width,c.height))}catch(e){console.error(e);$('vm').textContent='Czytnik kodów się nie wczytał. Odśwież stronę.';return}}
     if(n!==camN)return;
+    if(r?.link&&pair){const f=pair;$('v').close();return f(r.link)}
     if(r&&!first){first=r;t0=Date.now()}else if(r?.exp)first=r;
     if(first&&(first.exp||Date.now()-t0>1000)){$('v').close();return found(first)} // chwila na kod z terminem
     await new Promise(z=>setTimeout(z,120))}
@@ -239,8 +243,8 @@ async function found(r){
     return say('Tego kodu nie ma w rejestrze leków, więc to raczej suplement, kosmetyk lub wyrób medyczny. '+SUPH+(AI.hasKey()?' Możesz też wpisać nazwę i stuknąć „Uzupełnij z Claude”.':'')+e)}
   fill(...h);autoLeaf('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e);
 }
-$('scan').onclick=openCam;
-$('vf').onchange=async()=>{const f=$('vf').files[0];$('vf').value='';if(!f)return;$('vm').textContent='Szukam kodu na zdjęciu…';try{const r=await dec(f,true);if(r){$('v').close();return found(r)}}catch(e){console.error(e)}$('vm').textContent='Nie widzę kodu na tym zdjęciu. Zrób je z bliska, ostro i bez odblasków.'};
+$('scan').onclick=()=>{pair=null;openCam()};
+$('vf').onchange=async()=>{const f=$('vf').files[0];$('vf').value='';if(!f)return;$('vm').textContent='Szukam kodu na zdjęciu…';try{const r=await dec(f,true);if(r?.link&&pair){const g=pair;$('v').close();return g(r.link)}if(r){$('v').close();return found(r)}}catch(e){console.error(e)}$('vm').textContent='Nie widzę kodu na tym zdjęciu. Zrób je z bliska, ostro i bez odblasków.'};
 
 // ---- Ulotka PDF: tekst czytany na urządzeniu, przepisywany dosłownie
 async function pdfText(f){
@@ -410,23 +414,58 @@ const zm=z=>`<div class="zm"><b>${esc(z.v)}</b> <small>${esc(z.d)}</small><ul>${
 $('ver').textContent='Wersja '+WERSJA+(IOSAPP?' (iPhone)':'');
 $('ver').onclick=()=>{$('more').click();$('wer').scrollIntoView()};
 $('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Ustawienia</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
+<h2>Synchronizacja</h2><div id="syb" class="stack"></div><p id="sym" class="note" role="status" hidden></p>
+<h2>Przypomnienia o terminach</h2><div id="prb" class="stack"></div><p id="prm" class="note" role="status" hidden></p>
 <h2>Claude (opcjonalnie)</h2><p>Z własnym kluczem API Claude sam zbierze dawkowanie z internetu po rozpoznaniu leku. Płacisz za użycie na swoim koncie API. Wysyłane są tylko nazwa, moc, postać, substancja i adres ulotki.</p><div id="aik" style="display:grid;gap:10px"></div><p id="am" class="note" role="status" hidden></p>
-<h2>Kopia zapasowa</h2><p>Leki są zapisane tylko na tym urządzeniu. Kopia chroni przed utratą telefonu i pozwala przenieść spis na inny.</p>
+<h2>Kopia zapasowa</h2><p>Kopia chroni przed utratą telefonu i pozwala przenieść spis na inny.</p>
 <label class="f">Hasło do kopii (zalecane)<input id="pw" type="password" autocomplete="new-password"></label><p style="font-size:14px">Bez hasła plik będzie czytelny dla każdego. Zapomnianego hasła nie da się odzyskać.</p>
 <div class="g"><button class="main" data-exp>Zapisz kopię</button><span style="display:flex"><input class="file" id="imp" type="file" accept="application/json,.json"><label for="imp" class="btn" style="flex:1">Wczytaj kopię</label></span></div>
 <p id="sm" class="note" role="status" hidden></p><button data-wipe>Usuń wszystko z tego urządzenia</button>
 <h2 id="wer">Wersja ${esc(WERSJA)}</h2>${ZMIANY.map((z,i)=>i===3?`<details><summary>Starsze wersje</summary>${ZMIANY.slice(3).map(zm).join('')}</details>`:i<3?zm(z):'').join('')}</div>`;
   const m=(t,c='')=>{$('sm').textContent=t;$('sm').className='note '+c;$('sm').hidden=false};
+  const pm=(i,t,c='')=>{if($(i)){$(i).textContent=t;$(i).className='note '+c;$(i).hidden=!t}};syDraw();prDraw();
   const am=(t,c='')=>{$('am').textContent=t;$('am').className='note '+c;$('am').hidden=!t},aik=()=>{$('aik').innerHTML=AI.hasKey()?`<p><b>Klucz zapisany</b> (kończy się na ${esc(AI.keyEnd())})</p><label class="f">Model<select id="aim">${Object.entries(AI.MODELS).map(([k,t])=>`<option value="${k}"${k===AI.model()?' selected':''}>${t}</option>`).join('')}</select></label><button data-kdel>Usuń klucz</button>`:`<label class="f">Klucz API<input id="aikey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><button data-kadd>Sprawdź i zapisz klucz</button><p style="font-size:14px">Klucz utworzysz na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">platform.claude.com</a>. Najlepiej osobny, z niskim limitem wydatków. Zostaje na tym urządzeniu i nie trafia do kopii zapasowej, ale może go odczytać każdy, kto ma dostęp do odblokowanego telefonu.</p>`;if($('aim'))$('aim').onchange=()=>AI.setModel($('aim').value)};aik();
   $('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f)return;m('Wczytuję kopię…','spin');try{m('Wczytano leki: '+await restore(await f.text(),$('pw').value)+'.')}catch(e){m(typeof e==='string'?e:'Nie udało się wczytać kopii.','bad')}};
   $('s').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset;
     if('x' in k)$('s').close();
+    else if('syon' in k){b.disabled=true;pm('sym','Tworzę skrytkę…','spin');try{await SY.enable();pm('sym','');await syCode()}catch(e){b.disabled=false;pm('sym',e?.t||'Nie udało się włączyć synchronizacji.','bad')}}
+    else if('syjoin' in k)syDraw('join');
+    else if('syback' in k)syDraw();
+    else if('syscan' in k){pair=syJoin;openCam()}
+    else if('sygo' in k)syJoin($('syc').value);
+    else if('sycode' in k)$('syq')?syDraw():syCode();
+    else if('sycopy' in k)try{await navigator.clipboard.writeText(SY.show(await SY.code()));b.textContent='Skopiowano'}catch{b.textContent='Zaznacz i skopiuj ręcznie'}
+    else if('synow' in k)SY.sync();
+    else if('syoff' in k){if(!k.syoff){k.syoff='1';b.textContent='Na pewno? Leki zostaną na tym urządzeniu';return}await SY.off()}
+    else if('sydel' in k){if(!k.sydel){k.sydel='1';b.textContent='Na pewno? Synchronizacja skończy się na wszystkich';return}b.disabled=true;try{await SY.off(true);pm('sym','Usunięto dane z serwera. Leki zostały na urządzeniach.')}catch(e){b.disabled=false;pm('sym',e?.t||'Nie udało się usunąć danych.','bad')}}
+    else if('pron' in k){b.disabled=true;pm('prm','Włączam przypomnienia…','spin');try{await PR.enable(terms(),+$('prd').value);prDraw();pm('prm',PR.dates(terms(),PR.days()).length?'Przypomnienia są włączone.':'Przypomnienia są włączone. Dodaj terminy ważności do leków, bo na razie nie ma o czym przypominać.')}catch(e){b.disabled=false;pm('prm',typeof e==='string'?e:'Nie udało się włączyć przypomnień.','bad')}}
+    else if('proff' in k){await PR.disable();prDraw();pm('prm','Przypomnienia są wyłączone.')}
     else if('kadd' in k){b.disabled=true;am('Sprawdzam klucz…','spin');try{await AI.saveKey($('aikey').value);aik();am('Klucz działa. Claude będzie zbierać dawkowanie po rozpoznaniu leku.')}catch(e){am(typeof e==='string'?e:'Nie udało się sprawdzić klucza.','bad');b.disabled=false}}
     else if('kdel' in k){AI.dropKey();aik();am('Usunięto klucz z tego urządzenia. Aby go całkiem unieważnić, usuń go też na platform.claude.com.')}
     else if('exp' in k){b.disabled=true;m('Przygotowuję kopię…','spin');try{const d=new Date();await save(`apteczka-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.json`,await dump($('pw').value),'application/json');m($('pw').value?'Kopia zaszyfrowana hasłem jest gotowa.':'Kopia jest gotowa. Nie jest zaszyfrowana, więc przechowuj ją w bezpiecznym miejscu.')}catch{m('Nie udało się zapisać kopii.','bad')}b.disabled=false}
-    else if('wipe' in k){if(k.wipe!=='1'){k.wipe='1';b.textContent='Na pewno? Stuknij, aby usunąć bezpowrotnie';return}try{AI.dropKey();await wipe();$('s').close();toast('Usunięto wszystkie dane')}catch{m('Nie udało się usunąć danych.','bad')}}};
+    else if('wipe' in k){if(k.wipe!=='1'){k.wipe='1';b.textContent='Na pewno? Stuknij, aby usunąć bezpowrotnie';return}try{AI.dropKey();await SY.off();await PR.disable();await wipe();$('s').close();toast('Usunięto wszystkie dane')}catch{m('Nie udało się usunąć danych.','bad')}}};
   $('s').onclose=()=>{$('s').innerHTML=''};$('s').showModal()};
 
+// ---- Synchronizacja i przypomnienia w Ustawieniach
+const terms=()=>meds.map(due).filter(x=>x.t).map(x=>x.t);
+const kiedy=t=>{const m=Math.round((Date.now()-t)/6e4);return!t?'jeszcze nie':m<1?'przed chwilą':m<60?m+' min temu':new Date(t).toLocaleString('pl-PL',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})};
+const syStan=()=>{const s=SY.state,e=$('syt');if(e){e.textContent=s.work?'Synchronizuję…':'Ostatnia synchronizacja: '+kiedy(s.at)+'.';e.className=s.work?'spin':''}
+  if($('sym')&&(s.msg||$('sym').dataset.s)){$('sym').textContent=s.msg;$('sym').className='note '+(s.bad?'bad':'');$('sym').hidden=!s.msg;$('sym').dataset.s=s.msg?'1':''}};
+function syDraw(k){const b=$('syb');if(!b)return;
+  if(location.hostname.endsWith('.github.io')){b.innerHTML='<p>Działa tylko pod nowym adresem aplikacji.</p>';return}
+  b.innerHTML=SY.state.on?`<p><b>Włączona.</b> <span id="syt"></span></p><button class="main" data-sycode>Dodaj urządzenie</button><button data-synow>Synchronizuj teraz</button><details><summary>Wyłącz synchronizację</summary><div class="stack"><p>Leki zostają na urządzeniu w obu przypadkach. Po zgubieniu telefonu wybierz drugą opcję, a potem włącz synchronizację od nowa: powstanie nowy kod.</p><button data-syoff>Odłącz tylko to urządzenie</button><button data-sydel>Usuń dane z serwera i wyłącz wszędzie</button></div></details>`
+    :k==='join'?`<p>Na drugim urządzeniu otwórz Ustawienia → Synchronizacja → Dodaj urządzenie.</p><button class="main" data-syscan>Zeskanuj kod QR</button><label class="f">albo wpisz kod<input id="syc" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-…"></label><div class="g"><button data-sygo>Połącz</button><button class="quiet" data-syback>Wróć</button></div>`
+    :`<p>Te same leki na kilku urządzeniach: iPhone, Android i komputer. Dane są szyfrowane, zanim opuszczą telefon, i serwer nie może ich odczytać.</p><button class="main" data-syon>Włącz synchronizację</button><button data-syjoin>Mam już kod z innego urządzenia</button>`;syStan()}
+async function syCode(){syDraw();const c=await SY.code();if(!c||!$('syb'))return;const{default:Q}=await import('./vendor/qrcode.mjs'),q=Q(0,'M');q.addData('APTECZKA:'+c,'Byte');q.make();const n=q.getModuleCount();let d='';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))d+=`M${x+4} ${y+4}h1v1h-1z`;
+  if(!$('syb'))return;const e=document.createElement('div');e.id='syq';e.className='stack';e.innerHTML=`<svg viewBox="0 0 ${n+8} ${n+8}" role="img" aria-label="Kod QR do połączenia urządzenia" shape-rendering="crispEdges"><path d="M0 0h${n+8}v${n+8}H0z" fill="#fff"/><path d="${d}" fill="#000"/></svg><p>Na drugim urządzeniu otwórz tę aplikację: Ustawienia → Synchronizacja → „Mam już kod z innego urządzenia”. Zeskanuj kod QR albo wpisz:</p><p class="kod">${SY.show(c)}</p><button data-sycopy>Kopiuj kod</button><p><b>Zapisz kod w menedżerze haseł.</b> Bez niego i bez żadnego połączonego urządzenia danych nie da się odzyskać. Nie pokazuj go obcym: kto go ma, widzi Twoje leki.</p>`;
+  $('syb').querySelector('[data-sycode]')?.after(e);$('syb').querySelector('[data-sycode]').textContent='Ukryj kod'}
+async function syJoin(t){const m=(t,c='')=>{if($('sym')){$('sym').textContent=t;$('sym').className='note '+c;$('sym').hidden=!t}};m('Łączę…','spin');try{await SY.join(t);syDraw();if(!SY.state.msg)m('Połączono. Te same leki będą na obu urządzeniach.')}catch(e){m(e?.gone?'Nie ma skrytki o tym kodzie. Sprawdź, czy synchronizacja na drugim urządzeniu jest włączona.':e?.t||'Nie udało się połączyć.','bad')}}
+function prDraw(){const b=$('prb');if(!b)return;const no=location.hostname.endsWith('.github.io')?'Działają tylko pod nowym adresem aplikacji.':PR.can(),n=PR.dates(terms(),PR.days());
+  const sel=`<label class="f">Kiedy przypomnieć<select id="prd">${[7,14,30,60].map(d=>`<option value="${d}"${d===PR.days()?' selected':''}>${d} dni przed terminem</option>`).join('')}</select></label>`;
+  b.innerHTML=no?`<p>${no}</p>`:PR.on()?`<p><b>Włączone.</b> ${n.length?'Najbliższe: '+new Date(n[0]).toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'})+' około 9:00.':'Na razie nie ma o czym przypominać.'}</p>${sel}<button data-proff>Wyłącz przypomnienia</button>`
+    :`<p>Telefon przypomni o leku przed terminem i w ostatnim dniu ważności, także gdy aplikacja jest zamknięta. Treść powiadomienia nie zawiera nazw leków.</p>${sel}<button class="main" data-pron>Włącz przypomnienia</button>`;
+  if(PR.on()&&$('prd'))$('prd').onchange=async()=>{try{await PR.enable(terms(),+$('prd').value);prDraw()}catch(e){if($('prm')){$('prm').textContent=typeof e==='string'?e:'Nie udało się zmienić.';$('prm').className='note bad';$('prm').hidden=false}}}}
+const soon=()=>{for(const d of document.querySelectorAll('dialog[open]'))if(d!==$('e'))d.close();if(meds.length){filt=meds.some(m=>due(m).k==='soon')?'soon':meds.some(m=>due(m).k==='over')?'over':'all';draw()}};
 const none=t=>{$('msg').className='';$('msg').textContent=t;$('msg').hidden=false};
 const home=IOSAPP||matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 if(location.hostname.endsWith('.github.io')){$('inst').innerHTML=`<b>Aplikacja ma nowy adres:</b> <a href="${WORKER}" target="_blank" rel="noopener noreferrer">domowa-apteczka.artursykut.workers.dev</a>. Leki nie przeniosą się same. Tutaj wybierz Ustawienia → Zapisz kopię, a pod nowym adresem Ustawienia → Wczytaj kopię.`;$('inst').hidden=false}
@@ -436,12 +475,16 @@ else if(!home&&/iP(hone|ad|od)/.test(navigator.userAgent)){let no;try{no=localSt
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();if(home||location.hostname.endsWith('.github.io')||ls('apt-inst'))return;
   $('inst').innerHTML='<b>Zainstaluj aplikację na telefonie.</b> Będzie miała własną ikonę i zadziała bez internetu. <button class="quiet" data-i>Zainstaluj</button> <button class="quiet">Nie teraz</button>';$('inst').hidden=false;
   $('inst').onclick=x=>{const b=x.target.closest('button');if(!b)return;$('inst').hidden=true;$('inst').onclick=null;if('i' in b.dataset)e.prompt();else ls('apt-inst','1')}});
+let prT=0;
 try{
-  await db.watch(a=>{meds=a;const first=!ready;ready=true;draw();if(first)sweep();if(a.length)navigator.storage?.persist?.().catch(()=>{})});
+  await db.watch(a=>{meds=a;const first=!ready;ready=true;draw();if(first)sweep();clearTimeout(prT);prT=setTimeout(()=>PR.refresh(terms()),3000);if(a.length)navigator.storage?.persist?.().catch(()=>{})});
   $('bar').hidden=false;
+  watchChanges(()=>SY.kick());let sOn=null;SY.start(()=>$('e').open,s=>{if(sOn!==s.on){const w=sOn;sOn=s.on;syDraw();if(w&&!s.on&&s.msg&&!$('s').open)toast(s.msg)}syStan()}).catch(e=>console.warn('Synchronizacja:',e));
+  const hsh=()=>{if(location.hash==='#terminy'){history.replaceState(null,'',location.pathname);soon()}};hsh();addEventListener('hashchange',hsh);
   {const w=ls('apt-ver');if(w!==WERSJA){if(w||meds.length)toast('Zaktualizowano do wersji '+WERSJA,'Co nowego',()=>$('ver').click());ls('apt-ver',WERSJA)}}
   let d;try{d=JSON.parse(ls(DR))}catch{}
   if(d?.m&&Date.now()-d.t<18e5){openForm({...d.m,qty:fnum(d.m.qty),id:meds.some(m=>m.id===d.id)?d.id:null});say('Przywrócono niezapisany formularz. Zdjęcie opakowania dodaj ponownie, jeśli go brakuje.')}else ls(DR,null);
 }catch{none('Ta przeglądarka nie pozwala zapisywać danych. Wyłącz tryb prywatny i odśwież stronę.')}
+navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='terminy')soon()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 reg().catch(()=>{});

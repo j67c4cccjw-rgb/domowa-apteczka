@@ -1,8 +1,9 @@
 import UIKit
+import UserNotifications
 import WebKit
 
 /// Pokazuje aplikację z plików zapisanych w środku (folder site). Żadna strona z internetu nie otwiera się w tym oknie.
-final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     // Tło strony, widoczne pod paskiem stanu i przy dolnej krawędzi
     static let tlo = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 13 / 255, green: 16 / 255, blue: 32 / 255, alpha: 1) : .white }
     static let home = URL(string: "apteczka://app/")!
@@ -15,6 +16,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         c.allowsInlineMediaPlayback = true // podgląd aparatu w oknie skanera
         c.mediaTypesRequiringUserActionForPlayback = []
         c.preferences.javaScriptCanOpenWindowsAutomatically = false
+        c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "przypomnienia")
         web = WKWebView(frame: .zero, configuration: c)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -59,6 +61,29 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         // O zgodę na aparat pyta system iOS. Mikrofonu aplikacja nie używa.
         decisionHandler(type == .camera && origin.protocol == Self.home.scheme ? .grant : .deny)
     }
+
+    // Przypomnienia o terminach: ustawia je sam telefon, bez serwera. Strona podaje tylko daty, więc na zablokowanym ekranie nie ma nazw leków.
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard ours(m.frameInfo.request.url), m.frameInfo.isMainFrame, let o = m.body as? [String: Any], let ms = o["daty"] as? [Double] else { return replyHandler(nil, "błędne dane") }
+        let dates = ms.prefix(60).map { Date(timeIntervalSince1970: $0 / 1000) }.filter { $0 > Date() }
+        let ask = o["pytaj"] as? Bool == true
+        Task { @MainActor in
+            let n = UNUserNotificationCenter.current()
+            if ask { guard (try? await n.requestAuthorization(options: [.alert, .sound])) == true else { return replyHandler("odmowa", nil) } }
+            n.removeAllPendingNotificationRequests()
+            for d in dates { try? await n.add(Self.reminder(d)) }
+            replyHandler("ok", nil)
+        }
+    }
+    static func reminder(_ d: Date) -> UNNotificationRequest {
+        let c = UNMutableNotificationContent()
+        c.title = "Domowa apteczka"
+        c.body = "Zbliża się termin ważności leku. Sprawdź, którego."
+        c.sound = .default
+        let k = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d)
+        return UNNotificationRequest(identifier: "termin-\(Int(d.timeIntervalSince1970))", content: c, trigger: UNCalendarNotificationTrigger(dateMatching: k, repeats: false))
+    }
+    func showExpiring() { web.load(URLRequest(url: URL(string: "#terminy", relativeTo: Self.home)!.absoluteURL)) }
 
     // Kopia zapasowa i arkusz: plik trafia do systemowego okna „Udostępnij”, np. „Zachowaj w Plikach”
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }

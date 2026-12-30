@@ -23,7 +23,19 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         active.insert(ObjectIdentifier(task))
-        guard let u = task.request.url, u.host == "app", task.request.httpMethod == "GET" else { return send(task, 405, "Niedozwolone") }
+        guard let u = task.request.url, u.host == "app" else { return send(task, 405, "Niedozwolone") }
+        if let q = Self.sync(task.request) {
+            let net = self.net
+            Task { @MainActor in
+                do {
+                    let (d, r) = try await net.data(for: q)
+                    guard let r = r as? HTTPURLResponse, d.count < 20_000_000 else { return self.send(task, 502, "błędna odpowiedź") }
+                    self.send(task, r.statusCode, d, ["Content-Type": r.value(forHTTPHeaderField: "Content-Type") ?? "text/plain"])
+                } catch { self.active.contains(ObjectIdentifier(task)) ? task.didFailWithError(error) : () ; self.active.remove(ObjectIdentifier(task)) }
+            }
+            return
+        }
+        guard task.request.httpMethod == "GET" else { return send(task, 405, "Niedozwolone") }
         let path = u.path.isEmpty ? "/" : u.path
         if let r = Self.remote(path) {
             let net = self.net
@@ -77,6 +89,32 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
             try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
             try? d.write(to: cache.appendingPathComponent((path as NSString).lastPathComponent), options: .atomic)
         }
+    }
+
+    // MARK: Synchronizacja
+
+    /// Przekazuje na serwer dane już zaszyfrowane przez stronę. Tylko adresy skrytki, żadne inne.
+    static func sync(_ r: URLRequest) -> URLRequest? {
+        guard let u = r.url, let m = r.httpMethod, ["GET", "PUT", "POST", "DELETE"].contains(m),
+              u.path.range(of: "^/sync/[0-9a-f]{64}(/zdjecie/[A-Za-z0-9_-]{8,64})?$", options: .regularExpression) != nil,
+              u.query == nil || u.query!.range(of: "^od=[0-9]{1,15}$", options: .regularExpression) != nil,
+              let key = r.value(forHTTPHeaderField: "Authorization"), key.range(of: "^Bearer [A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
+              let to = URL(string: worker + u.path + (u.query.map { "?" + $0 } ?? "")) else { return nil }
+        var q = URLRequest(url: to)
+        q.httpMethod = m
+        q.setValue("1", forHTTPHeaderField: "x-apteczka")
+        q.setValue(key, forHTTPHeaderField: "Authorization")
+        if m == "PUT" || m == "POST" {
+            q.httpBody = r.httpBody ?? r.httpBodyStream.map(read)
+            q.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        }
+        return q
+    }
+    private static func read(_ s: InputStream) -> Data {
+        var d = Data(), b = [UInt8](repeating: 0, count: 65_536)
+        s.open(); defer { s.close() }
+        while d.count < 3_000_000 { let n = s.read(&b, maxLength: b.count); if n <= 0 { break }; d.append(b, count: n) }
+        return d
     }
 
     // MARK: Ulotki z internetu

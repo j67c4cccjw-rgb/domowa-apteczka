@@ -1,3 +1,4 @@
+import UserNotifications
 import WebKit
 import XCTest
 @testable import Apteczka
@@ -112,12 +113,48 @@ final class ApteczkaTests: XCTestCase {
     func test5KopiaZapasowa() async throws {
         // Okna navigator.share nie da się obsłużyć w teście, więc sprawdzana jest druga droga: zapis pliku
         try await js("Object.defineProperty(navigator,'canShare',{value:()=>false,configurable:true});document.getElementById('more').click();document.getElementById('pw').value='test-haslo-123';document.querySelector('[data-exp]').click()")
-        let end = Date().addingTimeInterval(30)
+        let end = Date().addingTimeInterval(120) // zimny symulator otwiera to okno nawet minutę
         while c.presentedViewController == nil, Date() < end { try await Task.sleep(nanoseconds: 200_000_000) }
         XCTAssertTrue(c.presentedViewController is UIActivityViewController)
         log("okno zapisu kopii")
         await withCheckedContinuation { k in c.dismiss(animated: false) { k.resume() } }
         try await js("document.querySelector('#s [data-x]').click()")
+    }
+
+    func test7Synchronizacja() async throws {
+        // Prawdziwy serwer, dane wymyślone. Na końcu skrytka jest usuwana.
+        try await js("document.getElementById('more').click();document.querySelector('[data-syon]').click()")
+        try await until("document.querySelector('.kod')&&/przed chwilą/.test(document.getElementById('syt').textContent)", 90)
+        let r = try await text("""
+        await (async()=>{const S=await import('./sync.js'),c=await S.code();
+        const n=[...document.querySelectorAll('.row')].length,ok=S.state.on&&!S.state.bad&&S.state.at>0;
+        await S.off();await S.join(c);const po=[...document.querySelectorAll('.row')].length,ok2=S.state.on&&!S.state.bad&&S.state.at>0;
+        await S.off(true);const k=await S.join(c).then(()=>'jest',e=>e.gone?'usunieta':'blad '+e.t);return [ok,ok2,n===po,k,S.state.on].join()})()
+        """)
+        log("synchronizacja: " + r)
+        XCTAssertEqual(r, "true,true,true,usunieta,false")
+        try await js("document.querySelector('#s [data-x]').click()")
+        var q = URLRequest(url: URL(string: "apteczka://app/sync/" + String(repeating: "a", count: 64))!)
+        XCTAssertNil(Files.sync(q), "bez klucza")
+        q.setValue("Bearer " + String(repeating: "b", count: 43), forHTTPHeaderField: "Authorization")
+        XCTAssertNotNil(Files.sync(q))
+        q.url = URL(string: "apteczka://app/sync/../status"); XCTAssertNil(Files.sync(q))
+    }
+
+    func test8Przypomnienia() async throws {
+        let n = UNUserNotificationCenter.current()
+        let t = Date().addingTimeInterval(86_400 * 3).timeIntervalSince1970 * 1000
+        let r = try await js("return await webkit.messageHandlers.przypomnienia.postMessage({daty:[t,1],pytaj:false})", ["t": t]) as? String
+        XCTAssertEqual(r, "ok")
+        let a = await n.pendingNotificationRequests()
+        log("przypomnienia: \(a.count), " + (a.first?.content.body ?? ""))
+        // Bez zgody użytkownika system może odrzucić wpis, więc sprawdzana jest też sama treść i data
+        let x = WebController.reminder(Date(timeIntervalSince1970: t / 1000))
+        XCTAssertNotNil((x.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate())
+        XCTAssertLessThanOrEqual(a.count, 1)
+        n.removeAllPendingNotificationRequests()
+        c.showExpiring()
+        try await until("location.hash===''&&document.querySelectorAll('[data-f]').length===3")
     }
 
     func test6DaneZostajaPoPonownymOtwarciu() async throws {

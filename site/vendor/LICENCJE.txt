@@ -911,3 +911,5 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+qrcode-generator 2.0.4 (qrcode.mjs): MIT License, Copyright (c) 2009 Kazuhiko Arase

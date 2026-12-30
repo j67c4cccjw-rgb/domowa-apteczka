@@ -11,6 +11,13 @@
     // Lista leków przechodzi przez Worker, bo codziennie odświeżaną wersję ma GitHub Pages
     "run_worker_first": ["/", "/data/leki.json", "/data/suplementy.txt"]
   },
+  // Synchronizacja (zaszyfrowane dane) i przypomnienia. Magazyny tworzą się same przy wdrożeniu.
+  "durable_objects": {"bindings": [
+    {"name": "SKRYTKA", "class_name": "Skrytka"},
+    {"name": "PRZYPOMNIENIE", "class_name": "Przypomnienie"},
+    {"name": "CENTRALA", "class_name": "Centrala"}
+  ]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Skrytka", "Przypomnienie", "Centrala"]}],
   "workers_dev": true,
   "preview_urls": false,
   "observability": {"enabled": false}
