@@ -34,6 +34,7 @@ jobs:
           for t in light dark; do
             xcrun simctl ui "$ID" appearance $t; xcrun simctl terminate "$ID" $B || true
             xcrun simctl launch "$ID" $B; sleep 6; xcrun simctl io "$ID" screenshot obrazy/$t.png
+            sips -Z 1100 -s format jpeg -s formatOptions 45 obrazy/$t.png --out m.jpg >/dev/null; echo "OBRAZ $t $(base64 -i m.jpg | tr -d '\n')" # podgląd w dzienniku
           done
       - name: Plik do instalacji (bez podpisu Apple)
         working-directory: ios

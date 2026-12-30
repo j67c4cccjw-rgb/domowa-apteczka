@@ -374,7 +374,7 @@ async function autoLeaf(msg,auto=true){
       const up=await fetch(u,{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000)}).then(()=>1,()=>0);
       if(up)try{localStorage.setItem('apt-nocors',String(Date.now()))}catch{}
       if(same())say(msg+(up?' Rejestr leków nie pozwala aplikacjom pobierać ulotek.':' Rejestr leków nie odpowiada.')+PH,'bad');return}
-    if(!r.ok)why='HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(!same())return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY()),e?'bad':'');return}}
+    if(!r.ok)why=IOSAPP?(await r.text()).slice(0,80):'HTTP '+r.status;else{const b=await r.blob();if(b.size>2e7||await b.slice(0,5).text()!=='%PDF-')why='to nie PDF';else{if(!same())return;const e=await useLeaf(b,me);if(cur===me)say(msg+' '+(e||READY()),e?'bad':'');return}}
   }catch(e){console.error(e);why=e?.name==='TimeoutError'?'brak odpowiedzi':'odczyt: '+String(e?.message||e?.name).slice(0,80)}
   if(same())say(msg+' Nie udało się odczytać ulotki z rejestru.'+PH+' [kod: '+why+']','bad');
 }

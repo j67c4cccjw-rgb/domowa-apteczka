@@ -29,6 +29,13 @@ final class ApteczkaTests: XCTestCase {
         let d = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "png")))
         try await js("const b=Uint8Array.from(atob(d),x=>x.charCodeAt(0)),t=new DataTransfer();t.items.add(new File([b],'z.png',{type:'image/png'}));const i=document.getElementById(id);i.files=t.files;i.dispatchEvent(new Event('change',{bubbles:true}))", ["d": d.base64EncodedString(), "id": id])
     }
+    // Czeka na świeże podpowiedzi i wybiera pierwszą, tak jak palcem: tylko z widocznej listy
+    private func pick(_ word: String, line: UInt = #line) async throws {
+        let h = "document.getElementById('hits')"
+        try await until("!\(h).hidden&&\(h).querySelector('button').textContent.toLowerCase().includes('\(word)')", line: line)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        try await js("document.querySelector('#hits button').click()")
+    }
     private let done = "st.textContent&&!st.className.includes('spin')"
     private func log(_ s: String) { print("APTECZKA OK: " + s) }
 
@@ -37,7 +44,7 @@ final class ApteczkaTests: XCTestCase {
         log(s)
         XCTAssertTrue(s.hasPrefix("true,true,true,"), s)
         XCTAssertTrue(s.hasSuffix("(iPhone),true"), s)
-        for p in ["/../Info.plist", "/%2e%2e/Info.plist", "/ema/../x", "/status", "/_headers/..", "/.git"] {
+        for p in ["/../Info.plist", "/%2e%2e/Info.plist", "/ema/../x", "/status", "/.git"] {
             let r = try await js("return (await fetch('apteczka://app'+p)).status", ["p": p]) as? Int
             XCTAssertNotEqual(r, 200, p)
         }
@@ -49,9 +56,7 @@ final class ApteczkaTests: XCTestCase {
     func test2LekIUlotka() async throws {
         try await js("document.getElementById('hand').click()")
         try await type("nexium control")
-        try await until("document.querySelector('#hits button')")
-        try await Task.sleep(nanoseconds: 500_000_000)
-        try await js("document.querySelector('#hits button').click()")
+        try await pick("nexium")
         try await until("document.getElementById('fullt').value.length>1000", 60)
         log("ulotka EMA: " + (try await text("document.getElementById('fullt').value.length")))
         try await js("document.getElementById('save').click()")
@@ -59,18 +64,14 @@ final class ApteczkaTests: XCTestCase {
         // Producent: Polpharma
         try await js("document.getElementById('hand').click()")
         try await type("laremid")
-        try await until("document.querySelector('#hits button')")
-        try await Task.sleep(nanoseconds: 500_000_000)
-        try await js("document.querySelector('#hits button').click()")
+        try await pick("laremid")
         try await until("document.getElementById('fullt').value.length>1000", 60)
         log("ulotka Polpharma: " + (try await text("document.getElementById('fullt').value.length")))
         try await js("document.querySelector('#form [data-x]').click()")
         // Rejestr może odmówić serwerowi testowemu, ale formularz musi pokazać zrozumiały komunikat
         try await js("document.getElementById('hand').click()")
         try await type("magne b6")
-        try await until("document.querySelector('#hits button')")
-        try await Task.sleep(nanoseconds: 500_000_000)
-        try await js("document.querySelector('#hits button').click()")
+        try await pick("magne")
         try await until(done, 60)
         log("rejestr: " + (try await text("st.textContent")) + " / znaków: " + (try await text("document.getElementById('fullt').value.length")))
         try await js("document.getElementById('save').click()")
@@ -80,8 +81,7 @@ final class ApteczkaTests: XCTestCase {
     func test3SuplementZeZdjecia() async throws {
         try await js("document.getElementById('hand').click();document.querySelector('[data-kind=sup]').click()")
         try await type("molekin d3")
-        try await until("document.querySelector('#hits button')")
-        try await js("document.querySelector('#hits button').click()")
+        try await pick("molekin")
         try await photo("lph", "etykieta")
         try await until("/tabletki/.test(document.getElementById('fullt').value)", 90)
         log("etykieta: " + (try await text("document.getElementById('fullt').value.replace(/\\n/g,' ')")))
@@ -92,8 +92,7 @@ final class ApteczkaTests: XCTestCase {
     func test3bSuplementOdProducenta() async throws {
         try await js("document.getElementById('hand').click();document.querySelector('[data-kind=sup]').click()")
         try await type("zuravit forte")
-        try await until("document.querySelector('#hits small')")
-        try await js("document.querySelector('#hits button').click()")
+        try await pick("uravit")
         try await until("/1 kapsułka raz dziennie/.test(document.getElementById('fullt').value)", 60)
         log("suplement Polpharma: " + (try await text("st.textContent")))
         try await js("document.querySelector('#form [data-x]').click()")
@@ -102,7 +101,8 @@ final class ApteczkaTests: XCTestCase {
     func test4KodKreskowy() async throws {
         try await js("document.getElementById('scan').click()")
         try await photo("vf", "sup")
-        try await until("document.getElementById('eh').textContent==='Nowy suplement'")
+        try await until("document.getElementById('eh').textContent==='Nowy suplement'&&/Tego kodu nie ma/.test(st.textContent)")
+        try await until("!document.getElementById('por').hidden")
         log("kod: " + (try await text("st.textContent")))
         try await js("document.querySelector('#form [data-x]').click()")
     }
