@@ -1,16 +1,24 @@
 // Dane użytkownika: tylko IndexedDB na tym urządzeniu. Ten plik niczego nie wysyła.
-const open=new Promise((ok,no)=>{const r=indexedDB.open('apteczka',1);r.onupgradeneeded=()=>{r.result.createObjectStore('meds');r.result.createObjectStore('photos')};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-open.catch(()=>{});
-const tx=async(s,mode,f)=>{const d=await open;return new Promise((ok,no)=>{const t=d.transaction(s,mode),q=f(...[].concat(s).map(n=>t.objectStore(n)));t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error)})};
+// iPhone potrafi zerwać połączenie z bazą, gdy aplikacja jest w tle (aparat, inna karta). Wtedy otwieramy ją od nowa.
+let con=null;
+const open=()=>con??=new Promise((ok,no)=>{const r=indexedDB.open('apteczka',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('meds');r.result.createObjectStore('photos')};
+  r.onsuccess=()=>{const d=r.result;d.onclose=()=>{con=null};d.onversionchange=()=>{d.close();con=null};ok(d)};r.onerror=()=>no(r.error)}).catch(e=>{con=null;throw e});
+// Ponawianie jest bezpieczne: każdy zapis ma z góry ustalony identyfikator, więc nie powstanie duplikat
+const FINAL=['QuotaExceededError','DataCloneError','DataError','GoneError'];
+const run=async f=>{for(let n=0;;n++){let d;try{d=await open();return await f(d)}catch(e){
+  if(n>=3||FINAL.includes(e?.name))throw e;console.warn('Ponawiam dostęp do pamięci:',e?.name);
+  if(d){try{d.close()}catch{}con=null}await new Promise(r=>setTimeout(r,150*(n+1)))}}};
+const tx=(s,mode,f)=>run(d=>new Promise((ok,no)=>{const t=d.transaction(s,mode);t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error||new DOMException('Przerwano','AbortError'));const q=f(...[].concat(s).map(n=>t.objectStore(n)))}));
 const subs=new Set(),chan='BroadcastChannel' in self?new BroadcastChannel('apteczka'):null;
-const all=async s=>{const d=await open;return new Promise((ok,no)=>{const t=d.transaction(s),o=t.objectStore(s),k=o.getAllKeys(),v=o.getAll();t.oncomplete=()=>ok(k.result.map((id,i)=>[id,v.result[i]]));t.onerror=()=>no(t.error)})};
+const all=s=>run(d=>new Promise((ok,no)=>{const t=d.transaction(s),o=t.objectStore(s),k=o.getAllKeys(),v=o.getAll();t.oncomplete=()=>ok(k.result.map((id,i)=>[id,v.result[i]]));t.onerror=t.onabort=()=>no(t.error||new DOMException('Przerwano','AbortError'))}));
 const emit=async()=>{const a=await all('meds');for(const f of subs)f(a.map(([id,m])=>({...m,id})))};
-const changed=()=>{chan?.postMessage(1);return emit()};
-if(chan)chan.onmessage=()=>emit();
+const changed=()=>{chan?.postMessage(1);return emit().catch(e=>console.error(e))}; // dane są już zapisane, nie zgłaszaj błędu zapisu
+if(chan)chan.onmessage=()=>emit().catch(()=>{});
 export const newId=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const doc=(p='meds/'+newId())=>{const id=p.split('/')[1];return{
   set:async d=>{await tx('meds','readwrite',s=>s.put(d,id));await changed()},
-  update:async d=>{const x=await open;await new Promise((ok,no)=>{const t=x.transaction('meds','readwrite'),s=t.objectStore('meds'),g=s.get(id);g.onsuccess=()=>g.result?s.put({...g.result,...d},id):t.abort();t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error||Error('Brak wpisu'))});await changed()},
+  update:async d=>{await run(x=>new Promise((ok,no)=>{let gone=false;const t=x.transaction('meds','readwrite'),s=t.objectStore('meds'),g=s.get(id);g.onsuccess=()=>{if(g.result)s.put({...g.result,...d},id);else{gone=true;t.abort()}};t.oncomplete=ok;t.onerror=t.onabort=()=>no(gone?new DOMException('Brak wpisu','GoneError'):t.error||new DOMException('Przerwano','AbortError'))}));await changed()},
   delete:async()=>{await tx('meds','readwrite',s=>s.delete(id));await changed()}}};
 export const db={doc,collection:()=>({doc}),watch:async f=>{subs.add(f);await emit()}};
 const urls=new Map();

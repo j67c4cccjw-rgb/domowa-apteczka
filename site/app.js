@@ -56,7 +56,7 @@ function draw(){
   if(view&&$('d').open){const m=meds.find(x=>x.id===view);m?detail(m):$('d').close()}
 }
 function toast(t,label,fn){clearTimeout(tt);const b=$('toast');b.textContent=t;b.hidden=false;if(fn){const x=document.createElement('button');x.textContent=label;x.onclick=()=>{b.hidden=true;fn()};b.append(x)}tt=setTimeout(()=>b.hidden=true,fn?9000:4500)}
-const dbErr=e=>e?.name==='QuotaExceededError'?'Brak miejsca na urządzeniu. Usuń część zdjęć.':'Nie udało się zapisać na tym urządzeniu. W trybie prywatnym zapis może być niedostępny.';
+const dbErr=e=>e?.name==='QuotaExceededError'?'Brak miejsca na urządzeniu. Usuń część zdjęć.':e?.name==='GoneError'?'Tego leku nie ma już na liście. Usunięto go w innym oknie.':'Nie udało się zapisać. Spróbuj jeszcze raz. Jeśli to nie pomoże, zamknij aplikację całkowicie i otwórz ją ponownie. [kod: '+(e?.name||'?')+(e?.message?', '+String(e.message).slice(0,80):'')+']';
 
 function detail(m){
   const d=due(m),du=dups(m),dz=dosOf(m),big=$('d').open&&$('d').querySelector('.hero.big');
@@ -321,7 +321,7 @@ F.onsubmit=async e=>{
   if(!ready){say('Pamięć urządzenia nie jest jeszcze gotowa. Spróbuj za chwilę.','bad');$('e').scrollTop=0;return}
   $('save').disabled=true;v.qty=fnum(v.qty);
   let photo=me.photo,up='';const was=meds.find(m=>m.id===me.id)?.photo;
-  if(me.img)try{say('Zapisuję zdjęcie…','spin');up=photo=(await as.upload(me.img.out)).id}catch(x){$('save').disabled=false;$('e').scrollTop=0;return say('Nie udało się zapisać zdjęcia. Spróbuj ponownie albo usuń je z formularza.','bad')}
+  if(me.img)try{say('Zapisuję zdjęcie…','spin');up=photo=(await as.upload(me.img.out)).id}catch(x){$('save').disabled=false;$('e').scrollTop=0;return say(x?.name==='QuotaExceededError'?dbErr(x):'Nie udało się zapisać zdjęcia. Spróbuj ponownie albo usuń je z formularza. [kod: '+(x?.name||'?')+']','bad')}
   const doc={...v,photo,adult:'',child:'',atc:me.atc,rp:me.rp,leaf:me.leaf,gtin:me.gtin,src:me.src,updated:new Date().toISOString()};
   try{await(me.id?db.doc('meds/'+me.id).update(doc):db.collection('meds').doc().set(doc));if(was&&was!==photo)bin(was);if(cur===me)$('e').close();toast('Zapisano: '+v.name)}
   catch(x){if(up)as.delete(up).catch(()=>{});if(cur===me){say(dbErr(x),'bad');$('e').scrollTop=0}else toast(dbErr(x))}
