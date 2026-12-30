@@ -6,7 +6,8 @@ Bezpłatny organizer domowych leków. Działa w przeglądarce, na iPhonie i Andr
 - Z kodu DataMatrix odczytuje termin ważności.
 - Dawkowanie przepisuje dosłownie z ulotki: próbuje pobrać ją z rejestru, a jeśli się nie uda, czyta PDF wskazany przez użytkownika albo zdjęcie papierowej ulotki (rozpoznawanie tekstu na urządzeniu).
 - Opcjonalnie, z własnym kluczem API użytkownika, Claude zbiera dawkowanie z internetu i podaje źródła. Klucz zostaje w przeglądarce.
-- Ostrzega o terminach i o lekach z tą samą substancją czynną.
+- Suplementy: podpowiada nazwy z rejestru GIS, a porcję, składniki i ostrzeżenia przepisuje ze zdjęcia etykiety na urządzeniu.
+- Ostrzega o terminach i o produktach z tą samą substancją czynną lub tym samym składnikiem (np. witamina D w leku i suplemencie).
 
 ## Publikacja w Cloudflare (główny adres)
 
@@ -34,7 +35,7 @@ Każdy, kto ma odblokowany telefon, zobaczy apteczkę. Chroni ją blokada ekranu
 
 ## Dane
 
-Rejestr Produktów Leczniczych, dane.gov.pl, licencja CC BY 4.0, przetworzone przez `build/data.mjs`. Rejestr nie obejmuje suplementów, kosmetyków ani wyrobów medycznych. Aplikacja nie jest wyrobem medycznym i nie zastępuje porady lekarza ani farmaceuty.
+Rejestr Produktów Leczniczych, dane.gov.pl, licencja CC BY 4.0, przetworzone przez `build/data.mjs`. Nazwy suplementów: rejestr produktów objętych powiadomieniem (GIS), dane.gov.pl, zbiór 3472, CC0 1.0. Zgłoszenie do GIS nie potwierdza działania ani bezpieczeństwa produktu. Rejestr leków nie obejmuje suplementów, kosmetyków ani wyrobów medycznych. Aplikacja nie jest wyrobem medycznym i nie zastępuje porady lekarza ani farmaceuty.
 
 ## Uruchomienie lokalne
 

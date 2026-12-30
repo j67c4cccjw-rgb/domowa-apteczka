@@ -1,4 +1,4 @@
-import {leaflet,pick,flow} from './ulotka.js';
+import {leaflet,pick,flow,label,nutrients} from './ulotka.js';
 import * as AI from './claude.js';
 import {db,as,blobUrl,wipe,dump,restore} from './store.js';
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -28,6 +28,9 @@ function due(m){
 const norm=s=>String(s||'').toLowerCase().replace(/ł/g,'l').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
 const subs=m=>norm(m.substance).split(/\s*[,;+\/]\s*|\s+i\s+/).filter(x=>x.length>3);
 const dups=m=>{const s=subs(m);return meds.filter(o=>o.id!==m.id&&(subs(o).some(x=>s.includes(x))||o.atc?.length===7&&o.atc===m.atc)).map(o=>o.name)};
+// Ten sam składnik w suplemencie i w innym wpisie: porcje się sumują
+const nutOf=m=>nutrients(m.substance,m.name),nuts=m=>{const mine=nutOf(m),r={};if(!mine.length)return r;for(const o of meds){if(o.id===m.id||m.kind!=='sup'&&o.kind!=='sup')continue;for(const k of nutOf(o))if(mine.includes(k))(r[k]??=new Set()).add(o.name)}return r};
+const nutTxt=m=>{const e=Object.entries(nuts(m));return e.length?'Ten sam składnik jest też w innym produkcie: '+e.map(([k,v])=>k+' ('+[...v].join(', ')+')').join('; ')+'. Porcje się sumują, więc sprawdź łączną ilość z farmaceutą.':''};
 const fnum=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)&&n>=0?n:''},shown=n=>String(n).replace('.',',');
 
 // Dawkowanie: lista grup. Starsze wpisy mają zwykły tekst, który dzielimy na zdania.
@@ -51,7 +54,7 @@ function draw(){
   for(const b of document.querySelectorAll('[data-f]')){const f=b.dataset.f;b.setAttribute('aria-pressed',f===filt);b.textContent={all:'Wszystkie',soon:'Kończy się termin',over:'Po terminie'}[f]+' '+(f==='all'?meds.length:n(f))}
   const cat=m=>Object.hasOwn(CATS,m.cat)?m.cat:'Inne';
   $('list').innerHTML=Object.keys(CATS).map(c=>{const a=hit.filter(m=>cat(m)===c).sort((x,y)=>String(x.name).localeCompare(y.name,'pl'));
-    return a.length?`<section class="sec" style="--c:${CATS[c]}"><h2><i></i>${c}</h2><div class="rows">${a.map(m=>{const d=due(m),o=dosOf(m)[0],dz=o?[o.dose,o.freq].filter(Boolean).join(', '):'',l=dz&&o.who&&!/^doro/i.test(o.who)?o.who+': '+dz:dz;return`<button class="row" data-id="${esc(m.id)}"><span class="ph">${pic(m,'')}</span><span><b>${esc(m.name)}</b><small>${esc([m.strength,m.form].filter(Boolean).join(', '))}</small><span class="ds">${esc(l||m.use)}</span></span><span class="tag ${d.k}">${esc(d.s)}</span></button>`}).join('')}</div></section>`:''}).join('')||(meds.length?'<p style="padding-top:20px">Brak leków pasujących do wyszukiwania.</p>':'');
+    return a.length?`<section class="sec" style="--c:${CATS[c]}"><h2><i></i>${c}</h2><div class="rows">${a.map(m=>{const d=due(m),o=dosOf(m)[0],dz=o?[o.dose,o.freq].filter(Boolean).join(', '):'',l=dz&&o.who&&!/^doro/i.test(o.who)?o.who+': '+dz:dz;return`<button class="row" data-id="${esc(m.id)}"><span class="ph">${pic(m,'')}</span><span><b>${esc(m.name)}</b><small>${esc([m.kind==='sup'?'suplement':'',m.strength,m.form].filter(Boolean).join(', '))}</small><span class="ds">${esc(l||m.use)}</span></span><span class="tag ${d.k}">${esc(d.s)}</span></button>`}).join('')}</div></section>`:''}).join('')||(meds.length?'<p style="padding-top:20px">Brak leków pasujących do wyszukiwania.</p>':'');
   hyd($('list'));
   if(view&&$('d').open){const m=meds.find(x=>x.id===view);m?detail(m):$('d').close()}
 }
@@ -59,17 +62,18 @@ function toast(t,label,fn){clearTimeout(tt);const b=$('toast');b.textContent=t;b
 const dbErr=e=>e?.name==='QuotaExceededError'?'Brak miejsca na urządzeniu. Usuń część zdjęć.':e?.name==='GoneError'?'Tego leku nie ma już na liście. Usunięto go w innym oknie.':'Nie udało się zapisać. Spróbuj jeszcze raz. Jeśli to nie pomoże, zamknij aplikację całkowicie i otwórz ją ponownie. [kod: '+(e?.name||'?')+(e?.message?', '+String(e.message).slice(0,80):'')+']';
 
 function detail(m){
-  const d=due(m),du=dups(m),dz=dosOf(m),big=$('d').open&&$('d').querySelector('.hero.big');
+  const d=due(m),du=dups(m),su=m.kind==='sup',nt=nutTxt(m),dz=dosOf(m),big=$('d').open&&$('d').querySelector('.hero.big');
   const sec=(h,t,c='')=>t?`<div><h3>${h}</h3><p class="${c}">${esc(t)}</p></div>`:'';
   $('d').innerHTML=`<div class="top"><h2 id="dh">${esc(m.name)}</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
   <div class="hero${big?' big':''}">${okId(m.photo)?`<button class="ph" data-zoom aria-label="Powiększ zdjęcie" style="--c:${Object.hasOwn(CATS,m.cat)?CATS[m.cat]:CATS.Inne}">${pic(m,'Opakowanie: '+m.name)}</button>`:`<div class="ph" style="--c:${Object.hasOwn(CATS,m.cat)?CATS[m.cat]:CATS.Inne}">${BOX}</div>`}<div><span class="tag ${d.k}">${esc(d.s)}</span><p><b>${esc([m.strength,m.form].filter(Boolean).join(', '))}</b><br>${esc(m.substance)}${m.place?'<br>Miejsce: '+esc(m.place):''}</p>
   ${m.qty!==''&&m.qty!=null?`<div class="step"><button data-q="-1" aria-label="Odejmij jeden">−</button><b>${esc(shown(m.qty))} ${esc(m.unit)}</b><button data-q="1" aria-label="Dodaj jeden">+</button></div>`:''}</div></div>
-  ${d.k==='over'?'<p class="note bad">Termin minął. Nie używaj, oddaj do apteki.</p>':''}
-  ${du.length?`<p class="note bad">Ta sama substancja czynna co: ${esc(du.join(', '))}. Nie łącz bez sprawdzenia dawki łącznej.</p>`:''}
+  ${d.k==='over'?`<p class="note bad">Termin minął. Nie używaj${su?'':', oddaj do apteki'}.</p>`:''}
+  ${du.length?`<p class="note bad">Ta sama substancja czynna co: ${esc(du.join(', '))}. Nie łącz bez sprawdzenia dawki łącznej.</p>`:nt?`<p class="note bad">${esc(nt)}</p>`:''}
+  ${su?'<p class="note spin">Suplement diety. To żywność, a nie lek, i nie zastępuje leczenia.</p>':''}
   ${m.own?`<div class="rx"><h3>Zalecenie lekarza lub własna notatka</h3><p><b>${esc(m.own)}</b></p></div>`:''}
   ${sec('Na co',clean(m.use))}
   ${dz.length?`<div><h3>Dawkowanie</h3><div class="doses">${dz.map(o=>`<div class="dose"><h4>${esc(o.who||'Dawkowanie')}</h4>${loose(o)&&/[.;] \S/.test(o.note)?`<ul>${o.note.split(/(?<=[.!?;])\s+(?=[A-ZŁŚŻŹĆ0-9])/).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`${o.dose?`<p class="amt">${esc(o.dose)}</p>`:''}${o.freq?`<p class="fr">${esc(o.freq)}</p>`:''}${o.max||o.days?`<dl>${o.max?`<dt>Maksymalnie</dt><dd class="mx">${esc(o.max)}</dd>`:''}${o.days?`<dt>Jak długo</dt><dd>${esc(o.days)}</dd>`:''}</dl>`:''}${o.note?`<p class="nt">${esc(o.note)}</p>`:''}`}</div>`).join('')}</div></div>`:''}
-  ${m.full?`<details${dz.length?'':' open'}><summary>Dawkowanie z ulotki, pełny tekst</summary><p class="full">${esc(m.full)}</p></details>`:''}
+  ${m.full?`<details${dz.length?'':' open'}><summary>${su?'Porcja i sposób użycia z etykiety':'Dawkowanie z ulotki, pełny tekst'}</summary><p class="full">${esc(m.full)}</p></details>`:''}
   ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
   ${emaId(m.leaf)&&m.full?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Europejska Agencja Leków (EMA)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:''}
   ${isPol(m.src)?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(m.src[0].url)}" target="_blank" rel="noopener noreferrer">strona producenta (Polpharma)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
@@ -90,11 +94,21 @@ $('d').onclose=()=>{view=null};
 
 // Formularz
 function openForm(m){
-  cur={id:m.id||null,photo:m.photo||'',atc:m.atc||'',rp:m.rp||'',leaf:m.leaf||'',gtin:m.gtin||'',src:srcs(m.src).map(x=>({...x}))};leafUi();$('hits').hidden=true;rowsDraw(dosOf(m));prev();
+  cur={kind:m.kind==='sup'?'sup':'',id:m.id||null,photo:m.photo||'',atc:m.atc||'',rp:m.rp||'',leaf:m.leaf||'',gtin:m.gtin||'',src:srcs(m.src).map(x=>({...x}))};leafUi();$('hits').hidden=true;rowsDraw(dosOf(m));prev();
   for(const n of TXT)el(n).value=n==='cat'?(Object.hasOwn(CATS,m.cat)?m.cat:'Inne'):n==='qty'?shown(m.qty??''):m[n]??'';
-  setExp(m.expiry);$('eh').textContent=cur.id?'Edycja leku':'Nowy lek';say('');chk();
+  setExp(m.expiry);say('');kindUi();chk();
   if(!$('e').open)$('e').showModal();$('e').scrollTop=0;
 }
+const isSup=()=>cur?.kind==='sup';
+function kindUi(){const u=isSup();for(const b of $('kind').children)b.setAttribute('aria-pressed',(b.dataset.kind==='sup')===u);
+  $('eh').textContent=cur.id?(u?'Edycja suplementu':'Edycja leku'):u?'Nowy suplement':'Nowy lek';
+  $('nameL').textContent=u?'Nazwa suplementu (podpowiedzi z rejestru GIS)':'Nazwa leku (podpowiedzi z rejestru)';$('subL').textContent=u?'Składniki, np. witamina D, magnez':'Substancja czynna';
+  $('lphL').textContent=u?'Sfotografuj etykietę':'Sfotografuj dawkowanie z ulotki';$('fullL').textContent=u?'Porcja i sposób użycia z etykiety':'Dawkowanie z ulotki (pełny tekst)'}
+function setKind(k){if(!cur||cur.kind===k)return;cur.kind=k;$('hits').hidden=true;const c=el('cat');
+  if(k){Object.assign(cur,{pol:null,eans:null,src:[],atc:'',rp:'',leaf:''});if(c.value==='Inne')c.value='Witaminy i suplementy';sup().catch(()=>{})}else if(c.value==='Witaminy i suplementy')c.value='Inne';
+  leafUi();kindUi();chk()}
+$('kind').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;setKind(b.dataset.kind);say(isSup()?SUPH:'')};
+const SUPH='Wpisz nazwę i stuknij „Sfotografuj etykietę”. Aplikacja przepisze porcję, składniki i ostrzeżenia.';
 function setExp(s){const[y='',o='',d='']=(okExp(s)||'').split('-');if(y&&![...$('ey').options].some(x=>x.value===y))$('ey').insertAdjacentHTML('beforeend',opt(y,y));$('ey').value=y;$('em').value=o;$('ed').value=d}
 const vals=()=>{const v=Object.fromEntries(TXT.map(n=>[n,el(n).value.trim()]));v.dos=rowsOf(rowsRead());v.expiry=$('ey').value&&$('em').value?$('ey').value+'-'+$('em').value+($('ed').value?'-'+$('ed').value:''):'';return v};
 const rowsRead=()=>[...document.querySelectorAll('.dr')].map(x=>Object.fromEntries([...x.querySelectorAll('input')].map(i=>[i.dataset.k,i.value.trim()])));
@@ -122,15 +136,18 @@ const bag=v=>{try{if(v)localStorage.setItem('apt-bin',JSON.stringify(v));return 
 function bin(id){if(!okId(id))return;bag([...bag(),id]);setTimeout(sweep,11000)}
 async function sweep(){if(!ready)return;for(const id of bag()){if(!meds.some(m=>m.photo===id))try{await as.delete(id)}catch{continue}bag(bag().filter(x=>x!==id))}}
 function say(t,c=''){$('st').textContent=t;$('st').className='note '+c;$('st').hidden=!t}
-function chk(){const v=vals(),a=dups({...v,id:cur?.id,atc:cur?.atc}),same=meds.filter(m=>m.id!==cur?.id&&v.name&&norm(m.name)===norm(v.name)&&norm(m.strength)===norm(v.strength));
-  $('dup').textContent=same.length?'Ten lek jest już w apteczce. Możesz dodać drugie opakowanie z osobnym terminem.':a.length?'Ta sama substancja czynna co: '+a.join(', ')+'.':'';$('dup').hidden=!$('dup').textContent}
-F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.pol=cur.eans=null;cur.atc=cur.rp=cur.leaf=cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
+function chk(){const v=vals(),me={...v,id:cur?.id,atc:cur?.atc,kind:cur?.kind},a=dups(me),nt=nutTxt(me),same=meds.filter(m=>m.id!==cur?.id&&v.name&&norm(m.name)===norm(v.name)&&norm(m.strength)===norm(v.strength));
+  $('dup').textContent=same.length?(isSup()?'Ten suplement':'Ten lek')+' jest już w apteczce. Możesz dodać drugie opakowanie z osobnym terminem.':a.length?'Ta sama substancja czynna co: '+a.join(', ')+'.':nt;$('dup').hidden=!$('dup').textContent}
+F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.pol=cur.eans=null;cur.atc=cur.rp=cur.leaf='';if(!isSup())cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
 $('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur.img.url);cur=null};
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
 const WORKER='https://domowa-apteczka.artursykut.workers.dev/',WH=location.origin+'/'===WORKER?{'x-apteczka':'1'}:{},emaId=x=>/^ema:([a-z0-9-]{1,120})$/.exec(x||'')?.[1]||'';
 const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:emaId(x)?`https://www.ema.europa.eu/pl/documents/product-information/${emaId(x)}-epar-product-information_pl.pdf`:'';
+// Nazwy suplementów zgłoszonych do GIS (dane.gov.pl, CC0). Pobierane dopiero w trybie „Suplement”.
+let supP=null;
+const sup=()=>supP??=fetch('data/suplementy.txt').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{const n=t.split('\n').filter(Boolean);return{n,k:n.map(norm)}}).catch(e=>{supP=null;throw e});
 let regP=null;
 const reg=()=>regP??=fetch('data/leki.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{const g=new Map();for(const x of d.items){x.k=norm(x[0]);for(const p of x[7])if(!g.has(p[0]))g.set(p[0],[x,p])}
   if(/^\d{4}-\d\d-\d\d$/.test(d.date))$('asof').textContent=', stan na '+d.date.split('-').reverse().join('.');return{items:d.items,g}}).catch(e=>{regP=null;throw e});
@@ -145,16 +162,18 @@ function fill(x,p){
   if(p){const m=/^(\d+) (tabl|kaps|sasz|amp|plast|czop)/.exec(p[2])||/^1 \S+ ?(\d+(?:[.,]\d+)?) (ml|g)\b/.exec(p[2]);if(m){el('qty').value=m[1].replace('.',',');el('unit').value=m[2]+(/ml|^g$/.test(m[2])?'':'.')}}
   $('hits').hidden=true;leafUi();chk();
 }
-const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
 const srcs=a=>(Array.isArray(a)?a:[]).filter(x=>/^https?:\/\//.test(x?.url||'')&&URL.canParse(x.url)).slice(0,5);
-function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!u||IOS&&!emaId(cur?.leaf);$('skg').hidden=!u||!IOS;$('ska').href=u?'shortcuts://run-shortcut?name=Ulotka&input=text&text='+encodeURIComponent(u):'#';if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
+function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg').hidden=!u;$('getl').hidden=!emaId(cur?.leaf)&&!cur?.pol?.length;if(u)$('leafa').href=u;else $('leafa').removeAttribute('href')}
 let sT,hit=[];
 function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
+  if(isSup()){let r;try{r=await sup()}catch{return $('hits').hidden=true}if(!isSup()||norm(el('name').value)!==q)return;
+    const w=q.split(/\s+/),A=[],B=[];for(let i=0;i<r.k.length&&A.length<30;i++){const k=r.k[i];if(k.startsWith(q))A.push(r.n[i]);else if(B.length<30&&w.every(y=>k.includes(y)))B.push(r.n[i])}
+    hit=[...A,...B].slice(0,30);$('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x)}</b></button>`).join('');return $('hits').hidden=!hit.length}
   let r;try{r=await reg()}catch{return $('hits').hidden=true}if(!cur||norm(el('name').value)!==q)return;
   const w=q.split(/\s+/);hit=r.items.filter(x=>x.k.startsWith(q));if(hit.length<30)hit=[...hit,...r.items.filter(x=>!x.k.startsWith(q)&&w.every(y=>x.k.includes(y)||norm(x[1]).includes(y)))];hit=hit.slice(0,30);
   $('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x[0])}</b><small>${esc([x[1],x[2].toLowerCase(),x[6]].filter(Boolean).join(', '))}</small></button>`).join('');$('hits').hidden=!hit.length},180)}
-$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(b){fill(hit[b.dataset.i]);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
+$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const x=hit[b.dataset.i];if(typeof x==='string'){el('name').value=x;$('hits').hidden=true;chk();say('Nazwa z rejestru GIS. Teraz stuknij „Sfotografuj etykietę”, a aplikacja przepisze porcję, składniki i ostrzeżenia.')}else{fill(x);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
 async function hyd(root){for(const i of root.querySelectorAll('img[data-ph]')){const u=await blobUrl(i.dataset.ph).catch(()=>'');if(u)i.src=u;else if(i.parentNode)i.parentNode.innerHTML=BOX}}
 
 // ---- Skaner kodów, w całości na urządzeniu
@@ -191,7 +210,11 @@ async function found(r){
   openForm({});const me=cur;if(r.exp)setExp(r.exp);let h;say('Szukam w rejestrze…','spin');
   try{h=(await reg()).g.get(r.gtin)}catch{if(cur===me)say('Nie udało się wczytać listy leków. Połącz się z internetem albo wpisz dane ręcznie.','bad');return}
   if(cur!==me)return;const e=r.exp?' Termin odczytany z kodu.':' Ten kod nie zawiera terminu, wybierz go poniżej.';
-  if(!h){me.gtin=r.gtin;return say('Tego kodu nie ma w rejestrze leków. Tak bywa z suplementami, kosmetykami i wyrobami medycznymi. Wpisz nazwę ręcznie'+(AI.hasKey()?' i stuknij „Uzupełnij z Claude”.':'.')+e)}
+  if(!h){
+    const o=meds.find(m=>m.gtin===r.gtin&&m.kind==='sup');
+    if(o){openForm({...o,id:null,photo:'',expiry:r.exp||'',opened:'',qty:'',own:''});return say('To kolejne opakowanie: '+o.name+'. Przepisano opis z poprzedniego.'+e)}
+    me.gtin=r.gtin;setKind('sup');
+    return say('Tego kodu nie ma w rejestrze leków, więc to raczej suplement, kosmetyk lub wyrób medyczny. '+SUPH+(AI.hasKey()?' Możesz też wpisać nazwę i stuknąć „Uzupełnij z Claude”.':'')+e)}
   fill(...h);autoLeaf('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e);
 }
 $('scan').onclick=openCam;
@@ -227,7 +250,7 @@ const ocr=()=>ocrP??=(async()=>{const V=new URL('vendor/ocr/',location.href).hre
   if(!window.Tesseract)await new Promise((ok,no)=>{const x=document.createElement('script');x.src=V+'tesseract.min.js';x.onload=ok;x.onerror=()=>{x.remove();no(Error('net'))};document.head.append(x)});
   return Tesseract.createWorker('pol',1,{workerPath:V+'worker.min.js',corePath:V+'tesseract-core-simd-lstm.wasm.js',langPath:V.slice(0,-1),workerBlobURL:false,cacheMethod:'none',errorHandler:e=>console.error(e)})})().catch(e=>{ocrP=null;throw e});
 async function gray(f){const b=await createImageBitmap(f),k=Math.min(2,2600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;const X=c.getContext('2d');X.filter='grayscale(1)';X.drawImage(b,0,0,c.width,c.height);b.close();return c}
-const DOUBT='(?)',OCRN='Odczytane ze zdjęcia. Sprawdź każdą liczbę z ulotką.';
+const DOUBT='(?)',OCRN='Odczytane ze zdjęcia. Sprawdź każdą liczbę z ulotką.',OCRE='Odczytane ze zdjęcia. Sprawdź każdą liczbę z etykietą.';
 $('lph').onchange=async()=>{const fs=[...$('lph').files].slice(0,4),me=cur;$('lph').value='';if(!fs.length||!me)return;$('e').scrollTop=0;clearTimeout(ocrT);
   try{say('Przygotowuję czytnik tekstu. Za pierwszym razem pobiera ok. 7 MB…','spin');const w=await ocr();let t='',conf=0;
     for(const[i,f]of fs.entries()){if(cur!==me)return;say('Czytam zdjęcie '+(i+1)+' z '+fs.length+'…','spin');
@@ -235,6 +258,11 @@ $('lph').onchange=async()=>{const fs=[...$('lph').files].slice(0,4),me=cur;$('lp
       for(const b of data.blocks||[])for(const p of b.paragraphs){for(const l of p.lines)t+=l.words.map(x=>x.text+(/\d/.test(x.text)&&x.confidence<85?DOUBT:'')).join(' ')+'\n'}}
     if(cur!==me)return;t=t.replace(/ +/g,' ').trim();
     if(conf<55||t.replace(/[^\p{L}]/gu,'').length<40)return say('Tekst na zdjęciu jest nieczytelny. Zrób je z bliska, prosto z góry i w dobrym świetle, obejmując jedną kolumnę.','bad');
+    if(isSup()){const L=label(t),put=(k,x,n)=>{if(x&&!el(k).value){el(k).value=x.slice(0,n);return 1}return 0};
+      const old=el('full').value.replace(OCRE,'').trim(),x=L.full||(old||L.sub||L.warn||L.store?'':flow(t));if(x&&!old.includes(x))el('full').value=(OCRE+'\n'+(old?old+'\n':'')+x).slice(0,20000);
+      put('substance',L.sub,1500);put('warn',L.warn,4000);put('store',L.store,300);chk();
+      const all=[el('full').value,el('substance').value,el('warn').value].join(' ');
+      return say((L.full?'Przepisano porcję i opis z etykiety.':old?'Dodano tekst z etykiety.':'Na zdjęciu nie widać zalecanej porcji. Sfotografuj też tę część etykiety albo wpisz ją ręcznie.')+' Odczyt może pomylić cyfry: porównaj je z opakowaniem.'+(all.includes(DOUBT)?' Niepewne liczby mają znak (?).':''),'bad')}
     const a=/^.{0,3}3[.,]\s*Jak\b.*$/im.exec(t);if(a)t=t.slice(a.index+a[0].length);const z=/^.{0,3}4[.,]\s*Mo[żz]liwe/im.exec(t);if(z)t=t.slice(0,z.index);
     const old=el('full').value.replace(OCRN,'').trim();el('full').value=(OCRN+'\n'+(old?old+'\n':'')+flow(t)).slice(0,20000);
     say('Przepisano tekst ze zdjęcia. Odczyt może pomylić cyfry: porównaj każdą dawkę z ulotką.'+(t.includes(DOUBT)?' Niepewne liczby mają znak (?).':''),'bad');
@@ -246,7 +274,7 @@ async function aiLook(msg,force){
   const me=cur;if(!el('name').value.trim())return say('Najpierw wpisz nazwę leku.','bad');
   if(!navigator.onLine)return say(msg+' Brak internetu, więc Claude nie zbierze teraz dawkowania.','bad');
   aiC?.abort();const c=aiC=new AbortController(),v=vals(),key=v.name+'|'+v.strength;$('cl').disabled=true;$('e').scrollTop=0;say(msg+' Claude szuka dawkowania. Może to potrwać ok. minuty…','spin');
-  try{const o=await AI.lookup({name:v.name,strength:v.strength,form:v.form,substance:v.substance,leaf:leaf(me.leaf)},c.signal);
+  try{const o=await AI.lookup({kind:me.kind,name:v.name,strength:v.strength,form:v.form,substance:v.substance,leaf:leaf(me.leaf)},c.signal);
     if(cur!==me)return;if(el('name').value.trim()+'|'+el('strength').value.trim()!==key)return say('Nazwa lub moc zmieniła się w trakcie szukania. Uruchom je ponownie.','bad');
     const d=rowsOf(o.dos);if(d.length&&(force||!rowsOf(rowsRead()).length))rowsDraw(d);
     if(o.use&&(force||!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=clean(o.use);
@@ -256,18 +284,11 @@ async function aiLook(msg,force){
   finally{if(aiC===c){aiC=null;$('cl').disabled=false}}
 }
 $('cl').onclick=()=>aiLook('',true);
-// ---- iPhone: ulotkę pobiera systemowy skrót „Ulotka” i kopiuje jej tekst do schowka
+// Telefon może zamknąć stronę w tle (np. gdy otwarty jest aparat), więc wypełniony formularz czeka na powrót
 const DR='apt-draft',ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{return null}};
-const skHelp=first=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Skrót „Ulotka”</h2><button class="quiet" data-x>Zamknij</button></div><div class="in"><p>Ustawiasz go raz. Potem pobiera ulotkę z rejestru i kopiuje jej tekst.</p><ol style="padding-left:22px;display:grid;gap:8px"><li>Otwórz aplikację <b>Skróty</b> i stuknij <b>+</b>.</li><li>Zmień nazwę skrótu na <b>Ulotka</b>, dokładnie tak.</li><li>W polu wyszukiwania wpisz <b>zawartość adresu</b> i dodaj czynność pobierania zawartości adresu URL. Stuknij pole <b>URL</b> i wybierz zmienną <b>Wejście skrótu</b>.</li><li>Wyszukaj <b>PDF</b> i dodaj czynność, która pobiera <b>tekst z PDF</b>.</li><li>Wyszukaj <b>schowek</b> i dodaj <b>kopiowanie do schowka</b>.</li><li>Zatwierdź i wróć tutaj.</li></ol><p>Przy pierwszym użyciu iPhone zapyta o zgodę na połączenie z rejestrem. Zezwól.</p>${first?`<a class="btn main" id="skgo" href="${esc($('ska').href)}">Skrót gotowy, pobierz ulotkę</a>`:''}</div>`;
-  $('s').onclick=e=>{if(e.target.closest('#skgo')){ls('apt-sk','1');skRun();setTimeout(()=>$('s').close(),300)}else if(e.target.closest('[data-x]'))$('s').close()};$('s').onclose=()=>{$('s').innerHTML=''};$('s').showModal()};
-// iOS może przeładować stronę w tle, więc wypełniony formularz czeka na powrót
-function skRun(){ls(DR,JSON.stringify({t:Date.now(),id:cur.id,m:{...vals(),photo:cur.photo,atc:cur.atc,rp:cur.rp,leaf:cur.leaf,gtin:cur.gtin,src:cur.src}}));say('Gdy skrót się zakończy, wróć tutaj i stuknij „Wklej ulotkę”.');$('e').scrollTop=0}
-$('ska').onclick=e=>{if(!ls('apt-sk')){e.preventDefault();skHelp(true)}else skRun()};
-$('skh').onclick=()=>skHelp(false);
-function pasted(t){$('e').scrollTop=0;if(!t.trim())return say('Schowek jest pusty. Uruchom najpierw skrót „Ulotka”.','bad');
-  if(!/Jak\s+(przyjmować|stosować|podawać|zażywać|używać|brać)/i.test(t))return say('W schowku nie ma tekstu ulotki. Uruchom skrót „Ulotka” i spróbuj ponownie. Jeśli to się powtarza, sprawdź jego ustawienie.','bad');
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cur&&$('e').open&&el('name').value.trim())ls(DR,JSON.stringify({t:Date.now(),id:cur.id,m:{...vals(),kind:cur.kind,photo:cur.photo,atc:cur.atc,rp:cur.rp,leaf:cur.leaf,gtin:cur.gtin,src:cur.src}}))});
+function pasted(t){$('e').scrollTop=0;
   const old=el('full').value;const e=useText(t.slice(0,400000));if(e)el('full').value=old;else ls(DR,null);say(e||READY(),e?'bad':'')}
-$('skp').onclick=async()=>{const me=cur;let t;try{t=await navigator.clipboard.readText()}catch{return say('Brak zgody na wklejenie. Stuknij ponownie i wybierz „Wklej”.','bad')}if(cur===me)pasted(t)};
 $('fullt').addEventListener('paste',e=>{const t=e.clipboardData?.getData('text')||'';if(t.length>1500&&leaflet(t).full){e.preventDefault();pasted(t)}});
 // Ulotka prosto z rejestru: przeglądarka użytkownika łączy się tylko z tym jednym serwerem
 const noCors=()=>{try{return Date.now()-localStorage.getItem('apt-nocors')<30*864e5}catch{return false}};
@@ -295,8 +316,8 @@ async function polLeaf(msg,auto){
   if(same()){me.pol=null;return autoLeaf(msg,auto)}
 }
 async function autoLeaf(msg,auto=true){
-  const me=cur,u=leaf(me?.leaf),PH=IOS&&u?' Aby dodać dawkowanie, stuknij „Pobierz ulotkę skrótem” albo „Sfotografuj dawkowanie z ulotki”.':' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
-  if(auto&&me?.pol?.length&&!el('full').value)return polLeaf(msg,auto);
+  const me=cur,u=leaf(me?.leaf),PH=' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';
+  if(me?.pol?.length&&!el('full').value)return polLeaf(msg,auto);
   if(emaId(me?.leaf)&&!el('full').value)return emaLeaf(msg,PH,auto);
   if(auto&&AI.hasKey())return aiLook(msg);
   if(el('full').value)return say(msg);if(!u)return say(msg+PH);
@@ -315,23 +336,23 @@ async function autoLeaf(msg,auto=true){
 $('hand').onclick=()=>openForm({});
 F.onsubmit=async e=>{
   e.preventDefault();const v=vals(),me=cur;
-  if(!v.name){say('Wpisz nazwę leku.','bad');$('e').scrollTop=0;return el('name').focus()}
+  if(!v.name){say(isSup()?'Wpisz nazwę suplementu.':'Wpisz nazwę leku.','bad');$('e').scrollTop=0;return el('name').focus()}
   const part=[$('ey').value,$('em').value,$('ed').value].some(Boolean);
   if(part&&!okExp(v.expiry)){say('Termin ważności: wybierz istniejącą datę, co najmniej miesiąc i rok.','bad');$('e').scrollTop=0;return}
   if(!ready){say('Pamięć urządzenia nie jest jeszcze gotowa. Spróbuj za chwilę.','bad');$('e').scrollTop=0;return}
   $('save').disabled=true;v.qty=fnum(v.qty);
   let photo=me.photo,up='';const was=meds.find(m=>m.id===me.id)?.photo;
   if(me.img)try{say('Zapisuję zdjęcie…','spin');up=photo=(await as.upload(me.img.out)).id}catch(x){$('save').disabled=false;$('e').scrollTop=0;return say(x?.name==='QuotaExceededError'?dbErr(x):'Nie udało się zapisać zdjęcia. Spróbuj ponownie albo usuń je z formularza. [kod: '+(x?.name||'?')+']','bad')}
-  const doc={...v,photo,adult:'',child:'',atc:me.atc,rp:me.rp,leaf:me.leaf,gtin:me.gtin,src:me.src,updated:new Date().toISOString()};
+  const doc={...v,kind:me.kind,photo,adult:'',child:'',atc:me.atc,rp:me.rp,leaf:me.leaf,gtin:me.gtin,src:me.src,updated:new Date().toISOString()};
   try{await(me.id?db.doc('meds/'+me.id).update(doc):db.collection('meds').doc().set(doc));if(was&&was!==photo)bin(was);if(cur===me)$('e').close();toast('Zapisano: '+v.name)}
   catch(x){if(up)as.delete(up).catch(()=>{});if(cur===me){say(dbErr(x),'bad');$('e').scrollTop=0}else toast(dbErr(x))}
   $('save').disabled=false;
 };
 $('q').oninput=draw;
 $('tools').onclick=e=>{const f=e.target.closest('[data-f]');if(f){filt=f.dataset.f;draw()}};
-$('csv').onclick=()=>{const H=[['name','Nazwa'],['strength','Moc'],['form','Postać'],['substance','Substancja'],['cat','Kategoria'],['use','Przeznaczenie'],['dos','Dawkowanie'],['own','Notatka'],['warn','Ostrzeżenia'],['expiry','Termin'],['opened','Otwarto'],['openDays','Dni po otwarciu'],['qty','Ilość'],['unit','Jednostka'],['place','Miejsce']];
+$('csv').onclick=()=>{const H=[['kind','Rodzaj'],['name','Nazwa'],['strength','Moc'],['form','Postać'],['substance','Substancja'],['cat','Kategoria'],['use','Przeznaczenie'],['dos','Dawkowanie'],['own','Notatka'],['warn','Ostrzeżenia'],['expiry','Termin'],['opened','Otwarto'],['openDays','Dni po otwarciu'],['qty','Ilość'],['unit','Jednostka'],['place','Miejsce']];
   const c=s=>{s=String(s??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
-  save('apteczka.csv','\ufeff'+[H.map(h=>c(h[1])),...meds.map(m=>H.map(h=>c(h[0]==='dos'?dosTxt(m):m[h[0]])))].map(r=>r.join(';')).join('\r\n'),'text/csv')};
+  save('apteczka.csv','\ufeff'+[H.map(h=>c(h[1])),...meds.map(m=>H.map(h=>c(h[0]==='dos'?dosTxt(m):h[0]==='kind'?(m.kind==='sup'?'suplement':'lek'):m[h[0]])))].map(r=>r.join(';')).join('\r\n'),'text/csv')};
 async function save(name,data,type){
   const f=new File([data],name,{type});
   if(/iP(hone|ad|od)/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]}))try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
@@ -360,11 +381,15 @@ const home=matchMedia('(display-mode: standalone)').matches||navigator.standalon
 if(location.hostname.endsWith('.github.io')){$('inst').innerHTML=`<b>Aplikacja ma nowy adres:</b> <a href="${WORKER}" target="_blank" rel="noopener noreferrer">domowa-apteczka.artursykut.workers.dev</a>. Leki nie przeniosą się same. Tutaj wybierz Ustawienia → Zapisz kopię, a pod nowym adresem Ustawienia → Wczytaj kopię.`;$('inst').hidden=false}
 else if(!home&&/iP(hone|ad|od)/.test(navigator.userAgent)){let no;try{no=localStorage.getItem('apt-inst')}catch{}
   if(!no){$('inst').innerHTML='<b>Dodaj aplikację do ekranu początkowego, zanim zaczniesz.</b> Stuknij Udostępnij, a potem „Do ekranu początkowego”. Inaczej Safari może skasować dane po 7 dniach bez wizyty. <button class="quiet">Rozumiem</button>';$('inst').hidden=false;$('inst').querySelector('button').onclick=()=>{$('inst').hidden=true;try{localStorage.setItem('apt-inst','1')}catch{}}}}
+// Android (Chrome, Edge, Samsung Internet): własny przycisk instalacji
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();if(home||location.hostname.endsWith('.github.io')||ls('apt-inst'))return;
+  $('inst').innerHTML='<b>Zainstaluj aplikację na telefonie.</b> Będzie miała własną ikonę i zadziała bez internetu. <button class="quiet" data-i>Zainstaluj</button> <button class="quiet">Nie teraz</button>';$('inst').hidden=false;
+  $('inst').onclick=x=>{const b=x.target.closest('button');if(!b)return;$('inst').hidden=true;$('inst').onclick=null;if('i' in b.dataset)e.prompt();else ls('apt-inst','1')}});
 try{
   await db.watch(a=>{meds=a;const first=!ready;ready=true;draw();if(first)sweep();if(a.length)navigator.storage?.persist?.().catch(()=>{})});
   $('bar').hidden=false;
   let d;try{d=JSON.parse(ls(DR))}catch{}
-  if(d?.m&&Date.now()-d.t<18e5){openForm({...d.m,qty:fnum(d.m.qty),id:meds.some(m=>m.id===d.id)?d.id:null});say('Przywrócono formularz. Jeśli skrót skopiował ulotkę, stuknij „Wklej ulotkę”.')}else ls(DR,null);
+  if(d?.m&&Date.now()-d.t<18e5){openForm({...d.m,qty:fnum(d.m.qty),id:meds.some(m=>m.id===d.id)?d.id:null});say('Przywrócono niezapisany formularz. Zdjęcie opakowania dodaj ponownie, jeśli go brakuje.')}else ls(DR,null);
 }catch{none('Ta przeglądarka nie pozwala zapisywać danych. Wyłącz tryb prywatny i odśwież stronę.')}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 reg().catch(()=>{});

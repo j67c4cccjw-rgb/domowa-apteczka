@@ -45,7 +45,7 @@ export async function restore(text,pw){
   if(!Array.isArray(o.meds)||!Array.isArray(o.photos))throw'Plik kopii jest uszkodzony.';
   const photos=[];for(const[id,s]of o.photos)if(ID.test(id)&&typeof s==='string'){let a;try{a=un(s)}catch{continue}if(a[0]===0xff&&a[1]===0xd8)photos.push([id,{a:a.buffer}])}
   const have=new Set(photos.map(p=>p[0]));
-  const meds=o.meds.filter(x=>ID.test(x?.[0])&&x[1]&&typeof x[1].name==='string').map(([id,m])=>{const c={};for(const k of KEYS)c[k]=typeof m[k]==='string'?m[k].slice(0,20000):'';
+  const meds=o.meds.filter(x=>ID.test(x?.[0])&&x[1]&&typeof x[1].name==='string').map(([id,m])=>{const c={kind:m.kind==='sup'?'sup':''};for(const k of KEYS)c[k]=typeof m[k]==='string'?m[k].slice(0,20000):'';
     c.qty=typeof m.qty==='number'&&isFinite(m.qty)?m.qty:'';if(!have.has(c.photo))c.photo='';
     c.dos=(Array.isArray(m.dos)?m.dos:[]).slice(0,12).map(d=>Object.fromEntries(['who','dose','freq','max','days','note'].map(k=>[k,typeof d?.[k]==='string'?d[k].slice(0,1500):''])));c.src=(Array.isArray(m.src)?m.src:[]).filter(x=>typeof x?.url==='string'&&/^https?:\/\//.test(x.url)&&URL.canParse(x.url)).slice(0,5).map(x=>({url:x.url.slice(0,500),title:String(x.title||'').slice(0,120)}));return[id,c]});
   await tx(['meds','photos'],'readwrite',(m,p)=>{for(const[id,x]of photos)p.put(x,id);for(const[id,x]of meds)m.put(x,id)});await changed();return meds.length;

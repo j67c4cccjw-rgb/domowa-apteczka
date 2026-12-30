@@ -29,10 +29,11 @@ async function polpharma(slug){
   if(ean.length!==1||pdf.length!==1)return{error:'Polpharma: brak jednoznacznej ulotki'};
   const x=await get({who:'Polpharma',url:pdf[0]});return x.r?{...x,ean:ean[0]}:x;
 }
-// Świeża lista leków z GitHub Pages (odświeżana tam codziennie). Gdy jest niedostępna, wersja z ostatniego wdrożenia.
-async function leki(req,env){
-  try{const r=await fetch(APP+'/domowa-apteczka/data/leki.json',{redirect:'manual',cf:{cacheEverything:true,cacheTtlByStatus:{'200':3600,'201-599':0}},signal:AbortSignal.timeout(10000)});
-    if(r.status===200&&/json/.test(r.headers.get('content-type')||''))return new Response(r.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=3600',...SAFE}});
+// Świeże listy leków i suplementów z GitHub Pages (odświeżana tam codziennie). Gdy jest niedostępna, wersja z ostatniego wdrożenia.
+const DATA={'/data/leki.json':'application/json','/data/suplementy.txt':'text/plain'};
+async function dane(req,env,path){
+  try{const r=await fetch(APP+'/domowa-apteczka'+path,{redirect:'manual',cf:{cacheEverything:true,cacheTtlByStatus:{'200':3600,'201-599':0}},signal:AbortSignal.timeout(10000)});
+    if(r.status===200&&(r.headers.get('content-type')||'').startsWith(DATA[path]))return new Response(r.body,{headers:{'content-type':DATA[path]+'; charset=utf-8','cache-control':'public, max-age=3600',...SAFE}});
     r.body?.cancel().catch(()=>{});
   }catch{}
   return env.ASSETS.fetch(req);
@@ -46,7 +47,7 @@ export default{async fetch(req,env){
   if(o&&o!==APP&&o!==u.origin)return reply(403,'Niedozwolona strona');
   if(req.method!=='GET'&&req.method!=='HEAD')return reply(405,'Tylko GET',{allow:'GET, HEAD',...cors});
   if(u.pathname==='/')return env.ASSETS.fetch(new Request(new URL('/index.html',u),req));
-  if(u.pathname==='/data/leki.json')return leki(req,env);
+  if(Object.hasOwn(DATA,u.pathname))return dane(req,env,u.pathname);
   if(req.method!=='GET')return reply(405,'Tylko GET',{allow:'GET',...cors});
   if(u.pathname==='/status')return status();
   const t=u.search?null:target(u.pathname),pp=!u.search&&u.pathname.length<=200?POL.exec(u.pathname)?.[1]:'';if(!t&&!pp)return reply(404,'Nie ma takiej strony',cors);

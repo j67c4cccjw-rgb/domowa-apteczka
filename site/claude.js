@@ -40,7 +40,7 @@ const norm=u=>{try{const x=new URL(u);return x.protocol==='https:'||x.protocol==
 export async function lookup(m,signal){
   const A=await load();
   try{
-    const c=client(A,get(K)),info=[['Nazwa',m.name],['Moc',m.strength],['Postać',m.form],['Substancja',m.substance],['Adres ulotki',m.leaf]].filter(x=>x[1]).map(x=>x[0]+': '+String(x[1]).slice(0,300)).join('\n');
+    const c=client(A,get(K)),info=[['Rodzaj',m.kind==='sup'?'suplement diety; zamiast ulotki użyj porcji i ostrzeżeń ze strony producenta':''],['Nazwa',m.name],['Moc',m.strength],['Postać',m.form],['Substancja',m.substance],['Adres ulotki',m.leaf]].filter(x=>x[1]).map(x=>x[0]+': '+String(x[1]).slice(0,300)).join('\n');
     const messages=[{role:'user',content:'Znajdź przeznaczenie i dawkowanie tego leku.\n'+info}];let r;
     for(let i=0;i<5;i++){
       r=await c.beta.messages.stream({model:model(),max_tokens:16000,system:SYS,messages,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',

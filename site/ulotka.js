@@ -25,3 +25,24 @@ export function pick(s,m){
     return low(x.h).includes(n)&&J.some(l=>{const a=doses(l),b=stems(l);return d.every(q=>a.includes(q))&&f.every(q=>b.includes(q))})});
   return ok.length===1?{text:ok[0].t}:{error:'Ten plik zawiera kilka ulotek i nie da się pewnie wybrać tej dla Twojej mocy i postaci. Nic nie wpisano. Sprawdź ulotkę z opakowania.'};
 }
+
+// ---- Suplementy: tekst z etykiety. Przepisujemy dosłownie, dzieląc go według stałych nagłówków.
+const HEAD=[
+  ['full',/(?:zalecana\s+(?:dzienna\s+)?(?:porcja|dawka)(?:\s+dzienna)?|zalecane\s+(?:dzienne\s+)?spożycie|(?:zalecany\s+)?sposób\s+(?:użycia|spożycia|stosowania|przygotowania)|porcja\s+(?:zalecana\s+)?do\s+spożycia|stosowanie|dawkowanie)(?=\s*(?:[:\-–(]|\d|w\s+ciągu|dla|na\s))/giu],
+  ['sub',/składniki\s*:|skład\s*:/giu],
+  ['store',/przechowywa[ćn]\p{L}*|warunki\s+przechowywania/giu],
+  ['warn',/nie\s+(?:należy\s+)?przekracza[ćj]\p{L}*|przeciwwskazania|ostrzeżeni[ae]|uwaga\s*[:!]|nie\s+(?:należy\s+)?stosować|produkt(?:u)?\s+nie\s+(?:jest\s+przeznaczony|powin|może|należy)\p{L}*|(?:suplement\p{L}*\s+diety\s+)?nie\s+(?:może|mogą|powin\p{L}*)\s+być\s+stosowan\p{L}*/giu],
+  ['',/zawartość\s+(?:składników|w\s+(?:zalecanej|dziennej|porcji|1|jednej))|wartość\s+odżywcza|(?:masa|ilość|zawartość)\s+netto|producent|dystrybutor|podmiot\s+odpowiedzialny|najlepiej\s+spożyć|należy\s+spożyć\s+przed|numer\s+partii|nr\s+partii|wyprodukowano/giu],
+];
+export function label(s){
+  const t=s.replace(/-\n(?=\p{Ll})/gu,'').replace(/\s+/g,' ').trim(),H=[],o={full:'',sub:'',store:'',warn:''};
+  for(const[k,r]of HEAD)for(const m of t.matchAll(r))H.push({i:m.index,k});
+  H.sort((a,b)=>a.i-b.i);
+  H.forEach((h,n)=>{if(!h.k)return;const x=t.slice(h.i,H[n+1]?.i??t.length).trim();if(x&&!o[h.k].includes(x))o[h.k]+=(o[h.k]?' ':'')+x});
+  o.sub=o.sub.replace(/^skład(?:niki)?\s*:\s*/iu,'').replace(/[.,;]?\s*$/,'');return o;
+}
+// ---- Składniki, które często powtarzają się w suplementach i lekach (po polsku z etykiet i po łacinie z rejestru)
+const NUT={'witamina A':/witamin\w* a\b|\bretinol/,'witamina B6':/\bb6\b|pirydoks|pyridox/,'witamina B12':/\bb12\b|kobalamin|cobalamin/,'kwas foliowy':/\bfoli(?:owy|an)|\bfolic|\bfolian/,'witamina C':/witamin\w* c\b|askorb|ascorbic/,'witamina D':/witamin\w* d\d?\b|\bd3\b|cholekalcyferol|c?holecalciferol|colecalciferol/,'witamina E':/witamin\w* e\b|tokofer|tocopher/,'witamina K':/witamin\w* k\d?\b|\bk2\b|menachinon|phytomenadion/,'magnez':/magnez|magnesi(?:i|um)\b/,'cynk':/\bcynk|\bzinc(?:i|um)\b/,'żelazo':/\bzelaz|\bferr(?:osi|um|i)\b/,'wapń':/\bwap(?:n|nia|niu|niem)\b|\bcalci(?:i|um)\b/,'selen':/\bselen/,'jod':/\bjod(?:ek|u|ku)?\b|iodidum/,'melatonina':/melaton/,'miłorząb':/milorz|ginkgo/,'dziurawiec':/dziuraw|hyperic/};
+// sole i barwniki używane jako wypełniacze nie są dawką składnika
+const FILL=/(?:sole?|stearynian\w*)\s+magnez\w*|tlenk\w*(?:\s+i\s+wodorotlenk\w*)?\s+zelaza|(?:fosforan\w*|stearynian\w*|weglan\w*)\s+wapnia/g;
+export const nutrients=(...a)=>{const t=low(a.join(' ; ')).replace(/vitamin(?:um|a|e)?\b/g,'witamina').replace(FILL,' ');return Object.keys(NUT).filter(k=>NUT[k].test(t))};

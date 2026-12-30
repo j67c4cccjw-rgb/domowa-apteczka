@@ -27,7 +27,7 @@
 <div><h2>Zeskanuj kod z pierwszego opakowania</h2><p>Aplikacja rozpozna lek w oficjalnym rejestrze i wpisze nazwę, moc, substancję i link do ulotki. Z kwadratowego kodu na lekach na receptę odczyta też termin ważności.</p><p>Bez konta. Spis zostaje tylko na tym urządzeniu.</p></div>
 </section>
 <div id="list"></div>
-<footer id="foot" hidden><button id="csv" class="quiet" hidden style="padding-left:0;font-size:14px">Pobierz spis (CSV)</button><p>Aplikacja porządkuje domowe zapasy i nie zastępuje porady lekarza ani farmaceuty. Przed użyciem sprawdź ulotkę z opakowania. Przeterminowane leki oddaj do apteki. Dane o lekach: <a href="https://rejestry.ezdrowie.gov.pl/registry/rpl" target="_blank" rel="noopener noreferrer">Rejestr Produktów Leczniczych</a>, CC BY 4.0, przetworzone<span id="asof"></span>. Część ulotek: Europejska Agencja Leków i Polpharma. <a href="prywatnosc.html">Prywatność</a></p></footer>
+<footer id="foot" hidden><button id="csv" class="quiet" hidden style="padding-left:0;font-size:14px">Pobierz spis (CSV)</button><p>Aplikacja porządkuje domowe zapasy i nie zastępuje porady lekarza ani farmaceuty. Przed użyciem sprawdź ulotkę z opakowania. Przeterminowane leki oddaj do apteki. Dane o lekach: <a href="https://rejestry.ezdrowie.gov.pl/registry/rpl" target="_blank" rel="noopener noreferrer">Rejestr Produktów Leczniczych</a>, CC BY 4.0, przetworzone<span id="asof"></span>. Część ulotek: Europejska Agencja Leków i Polpharma. Nazwy suplementów: <a href="https://dane.gov.pl/pl/dataset/3472" target="_blank" rel="noopener noreferrer">rejestr GIS</a>, CC0. <a href="prywatnosc.html">Prywatność</a></p></footer>
 </main>
 <div class="bar" id="bar" hidden><button id="hand">Wpisz ręcznie</button><button class="main" id="scan" style="flex:0 1 380px">Skanuj kod</button></div>
 
@@ -35,20 +35,20 @@
 <div class="top"><h2 id="eh">Nowy lek</h2><button type="button" class="quiet" data-x>Anuluj</button></div>
 <div class="in">
 <p id="st" class="note" role="status" hidden></p>
+<div class="seg" id="kind" role="group" aria-label="Rodzaj wpisu"><button type="button" data-kind="" aria-pressed="true">Lek</button><button type="button" data-kind="sup" aria-pressed="false">Suplement</button></div>
 <div class="pv"><div class="ph" id="pv"></div><div><input class="file" id="pic" type="file" accept="image/jpeg,image/png,image/webp"><label for="pic" class="btn" id="picL">Dodaj zdjęcie</label><button type="button" id="rot">Obróć</button><button type="button" id="uncrop">Bez kadrowania</button><button type="button" id="nopic">Usuń zdjęcie</button></div></div>
-<label class="f">Nazwa leku (podpowiedzi z rejestru)<input id="name" name="name" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div id="hits" hidden></div>
+<label class="f"><span id="nameL">Nazwa leku (podpowiedzi z rejestru)</span><input id="name" name="name" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div id="hits" hidden></div>
 <div class="g"><label class="f">Moc<input id="strength" name="strength" placeholder="np. 500 mg"></label><label class="f">Postać<input id="form_" name="form" placeholder="np. tabletki"></label></div>
-<label class="f">Substancja czynna<input id="substance" name="substance"></label>
+<label class="f"><span id="subL">Substancja czynna</span><input id="substance" name="substance"></label>
 <button type="button" id="cl" hidden>Uzupełnij z Claude</button>
 <button type="button" id="getl" hidden>Pobierz dawkowanie z ulotki</button>
-<div class="g" id="skg" hidden><a class="btn" id="ska">Pobierz ulotkę skrótem</a><button type="button" id="skp">Wklej ulotkę</button><button type="button" class="quiet" id="skh" style="grid-column:1/-1">Jak ustawić skrót „Ulotka”</button></div>
 <div class="g" id="leafg" hidden><a class="btn" id="leafa" target="_blank" rel="noopener noreferrer">Otwórz ulotkę</a><span style="display:flex"><input class="file" id="pdf" type="file" accept="application/pdf"><label for="pdf" class="btn" style="flex:1">Wczytaj ulotkę PDF</label></span></div>
-<span style="display:flex"><input class="file" id="lph" type="file" accept="image/*" multiple><label for="lph" class="btn" style="flex:1">Sfotografuj dawkowanie z ulotki</label></span>
+<span style="display:flex"><input class="file" id="lph" type="file" accept="image/*" multiple><label for="lph" class="btn" id="lphL" style="flex:1">Sfotografuj dawkowanie z ulotki</label></span>
 <p id="dup" class="note bad" hidden></p>
 <label class="f">Kategoria<select id="cat" name="cat"></select></label>
 <label class="f">Przeznaczenie<textarea id="use" name="use"></textarea></label>
 <fieldset><legend>Dawkowanie w skrócie (duże karty)</legend><div id="dos"></div><button type="button" id="addd">Dodaj grupę</button></fieldset>
-<label class="f">Dawkowanie z ulotki (pełny tekst)<textarea id="fullt" name="full"></textarea></label>
+<label class="f"><span id="fullL">Dawkowanie z ulotki (pełny tekst)</span><textarea id="fullt" name="full"></textarea></label>
 <label class="f">Zalecenie lekarza lub własna notatka<textarea id="own" name="own"></textarea></label>
 <label class="f">Ostrzeżenia i przeciwwskazania<textarea id="warn" name="warn"></textarea></label>
 <label class="f">Przechowywanie<input id="store" name="store"></label>

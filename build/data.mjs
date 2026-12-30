@@ -35,6 +35,17 @@ function polOf(n,s,f){
   const a=slug(n),nums=(s.replace(/(\d)[.,](?=\d)/g,'$1').match(/\d+/g)||[]),w=slug(f).split('-')[0].slice(0,4);
   return pol.filter(x=>x.startsWith(a+'-')).map(x=>{const r='-'+x.slice(a.length+1).replace(/(\d)(?=[a-z])/g,'$1-')+'-';return[x,(nums.every(k=>r.includes('-'+k+'-'))?2:0)+(r.includes('-'+w)?1:0)]}).sort((p,q)=>q[1]-p[1]||p[0].length-q[0].length).slice(0,3).map(x=>x[0]);
 }
+// Nazwy suplementów zgłoszonych do Głównego Inspektora Sanitarnego (dane.gov.pl, zbiór 3472, CC0). Bez wykazu firm, bo może zawierać dane osób.
+const SUPF=new URL('../site/data/suplementy.txt',import.meta.url);
+try{
+  let t;if(process.argv[5])t=await readFile(process.argv[5],'utf8');
+  else{const J=u=>fetch(u,{signal:AbortSignal.timeout(90000)}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r}),L=(await(await J('https://api.dane.gov.pl/1.4/datasets/3472/resources?per_page=20&sort=-created')).json()).data;
+    const x=L.map(r=>r.attributes).find(a=>/nazwa produktu/i.test(a.title)&&/^https:\/\/api\.dane\.gov\.pl\//.test(a.csv_file_url||''));if(!x)throw Error('brak pliku');t=await(await J(x.csv_file_url)).text()}
+  const seen=new Map();for(const l of t.replace(/^\ufeff/,'').split(/\r?\n/).slice(1)){const m=/^(?:"((?:[^"]|"")*)"|([^,]*)),\s*"?suplement diety"?\s*$/i.exec(l);if(!m)continue;
+    const n=(m[1]?.replace(/""/g,'"')??m[2]).replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').replace(/^["'„”\s]+(?=[^"'„”]*$)/,'').trim();if(n.length<4||n.length>110||/@|https?:|^test\b/i.test(n)||(n.match(/\p{L}/gu)||[]).length<3)continue;const k=n.toLowerCase();if(!seen.has(k))seen.set(k,n)}
+  if(seen.size<100000)throw Error('podejrzanie mało pozycji ('+seen.size+')');
+  await writeFile(SUPF,[...seen.values()].sort((a,b)=>a.length-b.length||(a<b?-1:1)).join('\n')+'\n');console.log(seen.size+' nazw suplementów');
+}catch(e){console.log('::warning::Suplementy: '+e.message+', zostaje zapisana lista.')}
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
 const one=s=>s.replace(/\s+/g,' ').trim();
 // "Paracetamolum 500 mg + Pseudoephedrini hydrochloridum 30 mg" -> same nazwy substancji
