@@ -7,7 +7,7 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
     static let registry = "https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/"
     private static let mime = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "mjs": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "json": "application/json; charset=utf-8", "txt": "text/plain; charset=utf-8", "webmanifest": "application/manifest+json", "png": "image/png", "woff2": "font/woff2", "wasm": "application/wasm", "gz": "application/gzip"]
     private static let lists = ["/data/leki.json", "/data/suplementy.txt"]
-    private static let maxPDF = 20_000_000
+    private nonisolated static let maxPDF = 20_000_000
 
     private let root = Bundle.main.resourceURL!.appendingPathComponent("site", isDirectory: true)
     private let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("listy", isDirectory: true)
@@ -26,9 +26,10 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
         guard let u = task.request.url, u.host == "app", task.request.httpMethod == "GET" else { return send(task, 405, "Niedozwolone") }
         let path = u.path.isEmpty ? "/" : u.path
         if let r = Self.remote(path) {
+            let net = self.net
             Task { @MainActor in
                 do {
-                    let (d, h) = try await self.fetch(r)
+                    let (d, h) = try await Self.fetch(r, net)
                     self.send(task, 200, d, h)
                 } catch let e as Refusal { self.send(task, 502, e.text) } catch { self.send(task, 504, "brak odpowiedzi") }
             }
@@ -94,14 +95,14 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
         q.setValue(path.hasPrefix("/polpharma/suplement/") ? "application/json" : "application/pdf", forHTTPHeaderField: "Accept")
         return q
     }
-    private func fetch(_ q: URLRequest) async throws -> (Data, [String: String]) {
+    private nonisolated static func fetch(_ q: URLRequest, _ net: URLSession) async throws -> (Data, [String: String]) {
         let (b, r) = try await net.bytes(for: q)
         guard let r = r as? HTTPURLResponse else { throw Refusal(text: "brak odpowiedzi") }
         guard r.statusCode == 200 else { b.task.cancel(); throw Refusal(text: "HTTP \(r.statusCode)") }
-        guard r.expectedContentLength <= Self.maxPDF else { b.task.cancel(); throw Refusal(text: "za duży plik") }
+        guard r.expectedContentLength <= maxPDF else { b.task.cancel(); throw Refusal(text: "za duży plik") }
         var d = Data()
         d.reserveCapacity(max(0, Int(r.expectedContentLength)))
-        for try await x in b { d.append(x); if d.count > Self.maxPDF { b.task.cancel(); throw Refusal(text: "za duży plik") } }
+        for try await x in b { d.append(x); if d.count > maxPDF { b.task.cancel(); throw Refusal(text: "za duży plik") } }
         if q.value(forHTTPHeaderField: "Accept") == "application/json" { // opis suplementu
             guard d.count < 100_000, (try? JSONSerialization.jsonObject(with: d)) is [String: Any] else { throw Refusal(text: "błędny opis") }
             return (d, ["Content-Type": "application/json; charset=utf-8"])
@@ -112,7 +113,7 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
         return (d, h)
     }
     // Przekierowanie tylko w obrębie tego samego serwera
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest q: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest q: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(q.url?.scheme == "https" && q.url?.host == task.originalRequest?.url?.host ? q : nil)
     }
 }
