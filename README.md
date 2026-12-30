@@ -47,3 +47,7 @@ Rejestr Produktów Leczniczych, dane.gov.pl, licencja CC BY 4.0, przetworzone pr
 `worker/index.js` przekazuje aplikacji ulotki z Europejskiej Agencji Leków (EMA) i ze strony Polpharmy (niekomercyjnie, po sprawdzeniu kodu kreskowego). Przyjmuje tylko adresy ulotek i tylko z tej aplikacji, niczego nie zapisuje na stałe i nie prowadzi logów. Ulotki z polskiego rejestru też obsługuje, ale rejestr obecnie odrzuca takie zapytania.
 
 Jeden dokument EMA może zawierać kilka ulotek. `site/ulotka.js` wybiera tę o pasującej nazwie, mocy i postaci, a przy wątpliwości nic nie wpisuje.
+
+Porcje suplementów Polpharmy aplikacja pobiera na żądanie ze strony producenta. Spis tych stron tworzy `build/suplementy-pol.mjs`.
+
+Aplikacja na iPhone'a: [ios/README.md](ios/README.md).

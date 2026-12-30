@@ -77,7 +77,7 @@ function detail(m){
   ${m.full?`<details${dz.length?'':' open'}><summary>${su?'Porcja i sposób użycia z etykiety':'Dawkowanie z ulotki, pełny tekst'}</summary><p class="full">${esc(m.full)}</p></details>`:''}
   ${sec('Ostrzeżenia i przeciwwskazania',clean(m.warn))}${sec('Przechowywanie',clean(m.store))}
   ${emaId(m.leaf)&&m.full?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Europejska Agencja Leków (EMA)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:''}
-  ${isPol(m.src)?`<p style="font-size:14px">Źródło ulotki: <a href="${esc(m.src[0].url)}" target="_blank" rel="noopener noreferrer">strona producenta (Polpharma)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
+  ${isPol(m.src)?`<p style="font-size:14px">Źródło ${m.kind==='sup'?'opisu':'ulotki'}: <a href="${esc(m.src[0].url)}" target="_blank" rel="noopener noreferrer">strona producenta (Polpharma)</a>. To kopia z dnia zapisania, aktualna wersja jest pod linkiem.</p>`:srcs(m.src).length?`<p style="font-size:14px">Opis zebrał Claude. Porównaj go z ulotką. Źródła: ${srcs(m.src).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(x.url).hostname.replace(/^www\./,''))}</a>`).join(', ')}</p>`:''}
   ${leaf(m.leaf)?`<a class="btn" href="${esc(leaf(m.leaf))}" target="_blank" rel="noopener noreferrer">Otwórz oficjalną ulotkę</a>`:''}
   </div><div class="acts"><button class="main" data-ed>Edytuj</button><button data-del>Usuń</button></div>`;hyd($('d'));
 }
@@ -150,6 +150,9 @@ const leaf=x=>/^\d+\/[A-Za-z_\/-]+$/.test(x||'')?BASE+x:emaId(x)?`https://www.em
 // Nazwy suplementów zgłoszonych do GIS (dane.gov.pl, CC0). Pobierane dopiero w trybie „Suplement”.
 let supP=null;
 const sup=()=>supP??=fetch('data/suplementy.txt').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{const n=t.split('\n').filter(Boolean);return{n,k:n.map(norm)}}).catch(e=>{supP=null;throw e});
+// Suplementy z opisem na stronie producenta (Polpharma): [nazwa, kod kreskowy, adres]
+let spP=null;
+const sp=()=>spP??=fetch('data/suplementy-pol.json').then(r=>{if(!r.ok)throw 0;return r.json()}).catch(()=>{spP=null;return[]});
 let regP=null;
 const reg=()=>regP??=fetch('data/leki.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{const g=new Map();for(const x of d.items){x.k=norm(x[0]);for(const p of x[7])if(!g.has(p[0]))g.set(p[0],[x,p])}
   if(/^\d{4}-\d\d-\d\d$/.test(d.date))$('asof').textContent=', stan na '+d.date.split('-').reverse().join('.');return{items:d.items,g}}).catch(e=>{regP=null;throw e});
@@ -169,13 +172,13 @@ function leafUi(){$('cl').hidden=!AI.hasKey();const u=leaf(cur?.leaf);$('leafg')
 let sT,hit=[];
 function suggest(){clearTimeout(sT);sT=setTimeout(async()=>{
   const q=norm(el('name').value);if(q.length<3)return $('hits').hidden=true;
-  if(isSup()){let r;try{r=await sup()}catch{return $('hits').hidden=true}if(!isSup()||norm(el('name').value)!==q)return;
-    const w=q.split(/\s+/),A=[],B=[];for(let i=0;i<r.k.length&&A.length<30;i++){const k=r.k[i];if(k.startsWith(q))A.push(r.n[i]);else if(B.length<30&&w.every(y=>k.includes(y)))B.push(r.n[i])}
-    hit=[...A,...B].slice(0,30);$('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x)}</b></button>`).join('');return $('hits').hidden=!hit.length}
+  if(isSup()){const P=await sp();let r;try{r=await sup()}catch{r={n:[],k:[]}}if(!isSup()||norm(el('name').value)!==q)return;
+    const w=q.split(/\s+/),A=[],B=[],D=P.filter(x=>{const k=norm(x[0]);return w.every(y=>k.includes(y))}).slice(0,12).map(x=>({sp:x}));for(let i=0;i<r.k.length&&A.length<30;i++){const k=r.k[i];if(k.startsWith(q))A.push(r.n[i]);else if(B.length<30&&w.every(y=>k.includes(y)))B.push(r.n[i])}
+    hit=[...D,...A,...B].slice(0,30);$('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x.sp?x.sp[0]:x)}</b>${x.sp?'<small>z porcją ze strony producenta</small>':''}</button>`).join('');return $('hits').hidden=!hit.length}
   let r;try{r=await reg()}catch{return $('hits').hidden=true}if(!cur||norm(el('name').value)!==q)return;
   const w=q.split(/\s+/);hit=r.items.filter(x=>x.k.startsWith(q));if(hit.length<30)hit=[...hit,...r.items.filter(x=>!x.k.startsWith(q)&&w.every(y=>x.k.includes(y)||norm(x[1]).includes(y)))];hit=hit.slice(0,30);
   $('hits').innerHTML=hit.map((x,i)=>`<button type="button" data-i="${i}"><b>${esc(x[0])}</b><small>${esc([x[1],x[2].toLowerCase(),x[6]].filter(Boolean).join(', '))}</small></button>`).join('');$('hits').hidden=!hit.length},180)}
-$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const x=hit[b.dataset.i];if(typeof x==='string'){el('name').value=x;$('hits').hidden=true;chk();say('Nazwa z rejestru GIS. Teraz stuknij „Sfotografuj etykietę”, a aplikacja przepisze porcję, składniki i ostrzeżenia.')}else{fill(x);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
+$('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const x=hit[b.dataset.i];if(x.sp)return supLeaf(x.sp,'Wybrano: '+x.sp[0].replace(/\.$/,'')+'.');if(typeof x==='string'){el('name').value=x;$('hits').hidden=true;chk();say('Nazwa z rejestru GIS. Teraz stuknij „Sfotografuj etykietę”, a aplikacja przepisze porcję, składniki i ostrzeżenia.')}else{fill(x);autoLeaf('Dane z rejestru. Porównaj moc i postać z opakowaniem.')}};
 async function hyd(root){for(const i of root.querySelectorAll('img[data-ph]')){const u=await blobUrl(i.dataset.ph).catch(()=>'');if(u)i.src=u;else if(i.parentNode)i.parentNode.innerHTML=BOX}}
 
 // ---- Skaner kodów, w całości na urządzeniu
@@ -213,9 +216,10 @@ async function found(r){
   try{h=(await reg()).g.get(r.gtin)}catch{if(cur===me)say('Nie udało się wczytać listy leków. Połącz się z internetem albo wpisz dane ręcznie.','bad');return}
   if(cur!==me)return;const e=r.exp?' Termin odczytany z kodu.':' Ten kod nie zawiera terminu, wybierz go poniżej.';
   if(!h){
+    const P=(await sp()).find(x=>'0'+x[1]===r.gtin);if(cur!==me)return;
     const o=meds.find(m=>m.gtin===r.gtin&&m.kind==='sup');
     if(o){openForm({...o,id:null,photo:'',expiry:r.exp||'',opened:'',qty:'',own:''});return say('To kolejne opakowanie: '+o.name+'. Przepisano opis z poprzedniego.'+e)}
-    me.gtin=r.gtin;setKind('sup');
+    me.gtin=r.gtin;setKind('sup');if(P)return supLeaf(P,'Rozpoznano: '+P[0].replace(/\.$/,'')+'.'+e);
     return say('Tego kodu nie ma w rejestrze leków, więc to raczej suplement, kosmetyk lub wyrób medyczny. '+SUPH+(AI.hasKey()?' Możesz też wpisać nazwę i stuknąć „Uzupełnij z Claude”.':'')+e)}
   fill(...h);autoLeaf('Rozpoznano: '+h[0][0]+'. Porównaj moc i postać z opakowaniem.'+e);
 }
@@ -316,6 +320,17 @@ async function polLeaf(msg,auto){
     }catch(e){console.error(e);if(!same())return;if(e?.name==='TypeError')break}
   }
   if(same()){me.pol=null;return autoLeaf(msg,auto)}
+}
+// Suplement Polpharmy: porcja, składniki, ostrzeżenia i przechowywanie ze strony producenta. Kod na stronie musi się zgadzać.
+async function supLeaf([name,ean,slug],msg){
+  const me=cur;let d,why='';clearTimeout(sT);el('name').value=name;$('hits').hidden=true;me.gtin='0'+ean;me.src=[];chk();$('e').scrollTop=0;say(msg+' Pobieram porcję ze strony producenta…','spin');
+  const same=()=>cur===me&&isSup()&&el('name').value===name;
+  try{const r=await fetch(WORKER+'polpharma/suplement/'+slug,{credentials:'omit',referrerPolicy:'no-referrer',headers:WH,signal:AbortSignal.timeout(40000)});
+    if(!r.ok)why=(await r.text()).slice(0,80);else{d=await r.json();if(d?.ean!==ean||typeof d.porcja!=='string'||!d.porcja)why='opis innego produktu'}
+  }catch(e){console.error(e);why=e?.name==='TimeoutError'?'brak odpowiedzi':'brak połączenia'}
+  if(!same())return;if(why)return say(msg+' Nie udało się pobrać porcji. Stuknij „Sfotografuj etykietę” albo spróbuj później. ['+why+']','bad');
+  for(const[k,x,n]of[['full',d.porcja,20000],['substance',d.sklad,1500],['warn',d.uwagi,4000],['store',d.przechowywanie,300]])if(typeof x==='string'&&x&&!el(k).value.trim())el(k).value=x.trim().slice(0,n);
+  me.src=[{url:PURL+slug}];chk();say(msg+' Uzupełniono porcję, składniki i ostrzeżenia ze strony producenta. Porównaj porcję z etykietą.');
 }
 async function autoLeaf(msg,auto=true){
   const me=cur,u=IOSAPP?leaf(me?.leaf)?.replace(BASE,WORKER+'rejestr/'):leaf(me?.leaf),PH=' Stuknij „Sfotografuj dawkowanie z ulotki” i zrób zdjęcie punktu 3 ulotki z opakowania.';

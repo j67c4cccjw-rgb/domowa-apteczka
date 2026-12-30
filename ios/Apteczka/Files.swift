@@ -28,7 +28,7 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
         if let r = Self.remote(path) {
             Task { @MainActor in
                 do {
-                    let (d, h) = try await self.pdf(r)
+                    let (d, h) = try await self.fetch(r)
                     self.send(task, 200, d, h)
                 } catch let e as Refusal { self.send(task, 502, e.text) } catch { self.send(task, 504, "brak odpowiedzi") }
             }
@@ -84,17 +84,17 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
     static func remote(_ path: String) -> URLRequest? {
         let m = { (r: String) in path.range(of: r, options: .regularExpression) != nil }
         var q: URLRequest
-        if path.count < 200, m(#"^/(ema|polpharma)/[a-z0-9]+(-[a-z0-9]+){0,40}$"#) {
+        if path.count < 200, m(#"^/(ema|polpharma|polpharma/suplement)/[a-z0-9]+(-[a-z0-9]+){0,40}$"#) {
             q = URLRequest(url: URL(string: worker + path)!)
             q.setValue("1", forHTTPHeaderField: "x-apteczka")
         } else if m(#"^/rejestr/[0-9]{1,9}/(leaflet|package-leaflet-and-labelling|parallel-import-files/(LEAFLET|LEAFLET_AND_LABELLING)/public)$"#) {
             // iPhone pobiera ulotkę prosto z państwowego rejestru, tak samo jak po otwarciu linku w Safari
             q = URLRequest(url: URL(string: registry + path.dropFirst("/rejestr/".count))!)
         } else { return nil }
-        q.setValue("application/pdf", forHTTPHeaderField: "Accept")
+        q.setValue(path.hasPrefix("/polpharma/suplement/") ? "application/json" : "application/pdf", forHTTPHeaderField: "Accept")
         return q
     }
-    private func pdf(_ q: URLRequest) async throws -> (Data, [String: String]) {
+    private func fetch(_ q: URLRequest) async throws -> (Data, [String: String]) {
         let (b, r) = try await net.bytes(for: q)
         guard let r = r as? HTTPURLResponse else { throw Refusal(text: "brak odpowiedzi") }
         guard r.statusCode == 200 else { b.task.cancel(); throw Refusal(text: "HTTP \(r.statusCode)") }
@@ -102,6 +102,10 @@ final class Files: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate {
         var d = Data()
         d.reserveCapacity(max(0, Int(r.expectedContentLength)))
         for try await x in b { d.append(x); if d.count > Self.maxPDF { b.task.cancel(); throw Refusal(text: "za duży plik") } }
+        if q.value(forHTTPHeaderField: "Accept") == "application/json" { // opis suplementu
+            guard d.count < 100_000, (try? JSONSerialization.jsonObject(with: d)) is [String: Any] else { throw Refusal(text: "błędny opis") }
+            return (d, ["Content-Type": "application/json; charset=utf-8"])
+        }
         guard d.starts(with: Data("%PDF-".utf8)) else { throw Refusal(text: "to nie PDF") }
         var h = ["Content-Type": "application/pdf"]
         if let e = r.value(forHTTPHeaderField: "x-ean"), e.range(of: "^[0-9]{13}$", options: .regularExpression) != nil { h["x-ean"] = e }

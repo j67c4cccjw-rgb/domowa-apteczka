@@ -89,6 +89,16 @@ final class ApteczkaTests: XCTestCase {
         try await until("[...document.querySelectorAll('.row')].some(x=>/Molekin/i.test(x.textContent))")
     }
 
+    func test3bSuplementOdProducenta() async throws {
+        try await js("document.getElementById('hand').click();document.querySelector('[data-kind=sup]').click()")
+        try await type("zuravit forte")
+        try await until("document.querySelector('#hits small')")
+        try await js("document.querySelector('#hits button').click()")
+        try await until("/1 kapsułka raz dziennie/.test(document.getElementById('fullt').value)", 60)
+        log("suplement Polpharma: " + (try await text("st.textContent")))
+        try await js("document.querySelector('#form [data-x]').click()")
+    }
+
     func test4KodKreskowy() async throws {
         try await js("document.getElementById('scan').click()")
         try await photo("vf", "sup")

@@ -1,5 +1,6 @@
 // Cloudflare Worker: wydaje pliki aplikacji (site/) i przekazuje jej pojedyncze ulotki z Europejskiej Agencji Leków, ze strony Polpharmy i z Rejestru Produktów Leczniczych.
 // Nie jest otwartym proxy: przyjmuje wyłącznie ścieżki ulotek i łączy się tylko z tymi serwerami.
+import {supplement} from './suplement.js';
 const BASE='https://rejestrymedyczne.ezdrowie.gov.pl/api/rpl/medicinal-products/';
 const APP='https://j67c4cccjw-rgb.github.io';
 const PATH=/^\/ulotka\/(\d{1,9}\/(?:leaflet|package-leaflet-and-labelling|parallel-import-files\/(?:LEAFLET|LEAFLET_AND_LABELLING)\/public))$/;
@@ -22,9 +23,18 @@ async function get(t){
 }
 // Strona leku na polpharma.pl podaje kod kreskowy i link do ulotki oznaczonej "PIL". Kod oddajemy aplikacji, która sprawdza, czy to ten lek.
 const POL=/^\/polpharma\/([a-z0-9]+(?:-[a-z0-9]+){0,40})$/;
+async function strona(slug){
+  try{const r=await fetch('https://polpharma.pl/produkty/'+slug,{redirect:'manual',headers:{accept:'text/html','user-agent':UA},cf:CF,signal:AbortSignal.timeout(15000)});
+    if(r.status!==200||+r.headers.get('content-length')>3e6){r.body?.cancel().catch(()=>{});return{error:'Polpharma: HTTP '+r.status}}return{h:await r.text()}}catch{return{error:'Polpharma: brak odpowiedzi'}}
+}
+// Suplement: porcja, składniki i ostrzeżenia ze strony producenta jako zwykły tekst
+const SUP=/^\/polpharma\/suplement\/([a-z0-9]+(?:-[a-z0-9]+){0,40})$/;
+async function suplement(slug,cors){
+  const{h,error}=await strona(slug);if(error)return reply(502,error,cors);
+  const o=supplement(h);return o?new Response(JSON.stringify(o),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=86400',...SAFE,...cors}}):reply(502,'Polpharma: brak opisu porcji',cors);
+}
 async function polpharma(slug){
-  let h;try{const r=await fetch('https://polpharma.pl/produkty/'+slug,{redirect:'manual',headers:{accept:'text/html','user-agent':UA},cf:CF,signal:AbortSignal.timeout(15000)});
-    if(r.status!==200||+r.headers.get('content-length')>3e6){r.body?.cancel().catch(()=>{});return{error:'Polpharma: HTTP '+r.status}}h=await r.text()}catch{return{error:'Polpharma: brak odpowiedzi'}}
+  const{h,error}=await strona(slug);if(error)return{error};
   const ean=[...new Set([...h.matchAll(/\b0?(59\d{11})\b/g)].map(m=>m[1]))],pdf=[...new Set([...h.matchAll(/aria-label="PIL [^"]{0,200}"[^>]{0,300}>\s{0,20}<a[^>]{0,200}href="(https:\/\/cdn\.prod\.website-files\.com\/6afad67cdbe21d24b672e3ba\/[\w.%-]{1,200}\.pdf)"/g)].map(m=>m[1]))];
   if(ean.length!==1||pdf.length!==1)return{error:'Polpharma: brak jednoznacznej ulotki'};
   const x=await get({who:'Polpharma',url:pdf[0]});return x.r?{...x,ean:ean[0]}:x;
@@ -50,9 +60,10 @@ export default{async fetch(req,env){
   if(Object.hasOwn(DATA,u.pathname))return dane(req,env,u.pathname);
   if(req.method!=='GET')return reply(405,'Tylko GET',{allow:'GET',...cors});
   if(u.pathname==='/status')return status();
-  const t=u.search?null:target(u.pathname),pp=!u.search&&u.pathname.length<=200?POL.exec(u.pathname)?.[1]:'';if(!t&&!pp)return reply(404,'Nie ma takiej strony',cors);
+  const t=u.search?null:target(u.pathname),ok=!u.search&&u.pathname.length<=200,pp=ok?POL.exec(u.pathname)?.[1]:'',sp=ok?SUP.exec(u.pathname)?.[1]:'';if(!t&&!pp&&!sp)return reply(404,'Nie ma takiej strony',cors);
   // Z własnego adresu przeglądarka nie wysyła Origin, więc aplikacja dodaje nagłówek, którego obca strona nie może tu wysłać
   if(o!==APP&&req.headers.get('x-apteczka')!=='1')return reply(403,'Ulotki są dostępne tylko z aplikacji');
+  if(sp)return suplement(sp,cors);
   const x=pp?await polpharma(pp):await get(t);
   return x.r?new Response(x.r.body,{headers:{'content-type':'application/pdf','cache-control':'public, max-age=86400',...SAFE,...cors,...(x.ean?{'x-ean':x.ean,'access-control-expose-headers':'x-ean'}:{})}}):reply(502,x.error,cors);
 }};
