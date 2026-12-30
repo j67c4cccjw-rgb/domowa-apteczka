@@ -1,5 +1,6 @@
 // Historia zmian, najnowsza na górze. Pierwszy wpis to bieżąca wersja: dopisz nowy przy każdej zmianie widocznej w aplikacji.
 export const ZMIANY=[
+  {v:'1.10',d:'30.12.2026',t:['Suplementy Polpharmy (np. Ibuvit, Żuravit, Acidolac): porcja, składniki i ostrzeżenia uzupełniają się same po skanie lub wyborze nazwy.']},
   {v:'1.9',d:'30.12.2026',t:['Numer wersji i lista zmian w Ustawieniach.']},
   {v:'1.8',d:'30.12.2026',t:['Suplementy: nazwy z rejestru GIS, porcja i składniki ze zdjęcia etykiety.','Ostrzeżenie, gdy ten sam składnik jest w kilku produktach.','Przycisk instalacji na Androidzie. Usunięto skrót „Ulotka”.','Niezapisany formularz wraca, gdy telefon zamknie aplikację w tle.']},
   {v:'1.7',d:'30.12.2026',t:['Zapis działa także po powrocie z aparatu lub innej aplikacji.']},
