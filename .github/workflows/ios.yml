@@ -8,7 +8,7 @@ permissions: {}
 concurrency: {group: 'ios-${{ github.ref }}', cancel-in-progress: true}
 jobs:
   budowa:
-    runs-on: macos-15
+    runs-on: macos-15-intel # Maki z procesorem Apple mają długie kolejki
     timeout-minutes: 45
     permissions: {contents: read}
     outputs: {wersja: '${{ steps.w.outputs.wersja }}'}
