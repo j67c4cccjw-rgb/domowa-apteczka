@@ -1,5 +1,6 @@
 // Historia zmian, najnowsza na górze. Pierwszy wpis to bieżąca wersja: dopisz nowy przy każdej zmianie widocznej w aplikacji.
 export const ZMIANY=[
+  {v:'1.12',d:'30.12.2026',t:['Gdy nie da się pobrać dawkowania, aplikacja prosi w tym samym oknie o porcję na dzień dla dzieci, nastolatków i dorosłych.']},
   {v:'1.11',d:'30.12.2026',t:['Suplementy: przycisk „Pobierz porcję z internetu”, także dla zapisanych wpisów. Aplikacja mówi wprost, gdy producent nie udostępnia porcji.']},
   {v:'1.10',d:'30.12.2026',t:['Suplementy Polpharmy (np. Ibuvit, Żuravit, Acidolac): porcja, składniki i ostrzeżenia uzupełniają się same po skanie lub wyborze nazwy.']},
   {v:'1.9',d:'30.12.2026',t:['Numer wersji i lista zmian w Ustawieniach.']},

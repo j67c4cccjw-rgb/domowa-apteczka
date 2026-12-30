@@ -55,7 +55,7 @@ function draw(){
   for(const b of document.querySelectorAll('[data-f]')){const f=b.dataset.f;b.setAttribute('aria-pressed',f===filt);b.textContent={all:'Wszystkie',soon:'Kończy się termin',over:'Po terminie'}[f]+' '+(f==='all'?meds.length:n(f))}
   const cat=m=>Object.hasOwn(CATS,m.cat)?m.cat:'Inne';
   $('list').innerHTML=Object.keys(CATS).map(c=>{const a=hit.filter(m=>cat(m)===c).sort((x,y)=>String(x.name).localeCompare(y.name,'pl'));
-    return a.length?`<section class="sec" style="--c:${CATS[c]}"><h2><i></i>${c}</h2><div class="rows">${a.map(m=>{const d=due(m),o=dosOf(m)[0],dz=o?[o.dose,o.freq].filter(Boolean).join(', '):'',l=dz&&o.who&&!/^doro/i.test(o.who)?o.who+': '+dz:dz;return`<button class="row" data-id="${esc(m.id)}"><span class="ph">${pic(m,'')}</span><span><b>${esc(m.name)}</b><small>${esc([m.kind==='sup'?'suplement':'',m.strength,m.form].filter(Boolean).join(', '))}</small><span class="ds">${esc(l||m.use)}</span></span><span class="tag ${d.k}">${esc(d.s)}</span></button>`}).join('')}</div></section>`:''}).join('')||(meds.length?'<p style="padding-top:20px">Brak leków pasujących do wyszukiwania.</p>':'');
+    return a.length?`<section class="sec" style="--c:${CATS[c]}"><h2><i></i>${c}</h2><div class="rows">${a.map(m=>{const d=due(m),A=dosOf(m),o=A.find(x=>x.dose&&/^doro/i.test(x.who))||A.find(x=>x.dose)||A[0],dz=o?[o.dose,o.freq].filter(Boolean).join(', '):'',l=dz&&o.who&&!/^doro/i.test(o.who)?o.who+': '+dz:dz;return`<button class="row" data-id="${esc(m.id)}"><span class="ph">${pic(m,'')}</span><span><b>${esc(m.name)}</b><small>${esc([m.kind==='sup'?'suplement':'',m.strength,m.form].filter(Boolean).join(', '))}</small><span class="ds">${esc(l||m.use)}</span></span><span class="tag ${d.k}">${esc(d.s)}</span></button>`}).join('')}</div></section>`:''}).join('')||(meds.length?'<p style="padding-top:20px">Brak leków pasujących do wyszukiwania.</p>':'');
   hyd($('list'));
   if(view&&$('d').open){const m=meds.find(x=>x.id===view);m?detail(m):$('d').close()}
 }
@@ -97,7 +97,7 @@ $('d').onclose=()=>{view=null};
 function openForm(m){
   cur={kind:m.kind==='sup'?'sup':'',id:m.id||null,photo:m.photo||'',atc:m.atc||'',rp:m.rp||'',leaf:m.leaf||'',gtin:m.gtin||'',src:srcs(m.src).map(x=>({...x}))};leafUi();$('hits').hidden=true;rowsDraw(dosOf(m));prev();
   for(const n of TXT)el(n).value=n==='cat'?(Object.hasOwn(CATS,m.cat)?m.cat:'Inne'):n==='qty'?shown(m.qty??''):m[n]??'';
-  setExp(m.expiry);say('');kindUi();chk();
+  setExp(m.expiry);porDraw();say('');kindUi();chk();
   if(!$('e').open)$('e').showModal();$('e').scrollTop=0;
 }
 const isSup=()=>cur?.kind==='sup';
@@ -111,7 +111,21 @@ function setKind(k){if(!cur||cur.kind===k)return;cur.kind=k;$('hits').hidden=tru
 $('kind').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;setKind(b.dataset.kind);say(isSup()?SUPH:'')};
 const SUPH='Wpisz nazwę i stuknij „Sfotografuj etykietę”. Aplikacja przepisze porcję, składniki i ostrzeżenia.';
 function setExp(s){const[y='',o='',d='']=(okExp(s)||'').split('-');if(y&&![...$('ey').options].some(x=>x.value===y))$('ey').insertAdjacentHTML('beforeend',opt(y,y));$('ey').value=y;$('em').value=o;$('ed').value=d}
-const vals=()=>{const v=Object.fromEntries(TXT.map(n=>[n,el(n).value.trim()]));v.dos=rowsOf(rowsRead());v.expiry=$('ey').value&&$('em').value?$('ey').value+'-'+$('em').value+($('ed').value?'-'+$('ed').value:''):'';return v};
+const vals=()=>{const v=Object.fromEntries(TXT.map(n=>[n,el(n).value.trim()]));v.dos=rowsOf([...porRows(),...rowsRead()]);v.expiry=$('ey').value&&$('em').value?$('ey').value+'-'+$('em').value+($('ed').value?'-'+$('ed').value:''):'';return v};
+// Porcja na dzień wpisywana ręcznie, gdy nie udało się jej pobrać. Zapis trafia do tych samych kart co dawkowanie w skrócie.
+const PG=[['Dzieci','np. 3–11 lat'],['Nastolatki','np. 12–17 lat'],['Dorośli','np. od 18 lat']],PU=['tabl.','kaps.','ml','krople','saszetki','łyżeczki','pastylki','żelki','psiknięcia','dawki'],PF=['1 raz dziennie',...[2,3,4,5,6].map(n=>n+' razy dziennie'),'w razie potrzeby'];
+const porUnit=f=>/kaps/i.test(f)?'kaps.':/tabl/i.test(f)?'tabl.':/kropl/i.test(f)?'krople':/pastyl/i.test(f)?'pastylki':/żelk/i.test(f)?'żelki':/aerozol|spray/i.test(f)?'psiknięcia':/sasz/i.test(f)?'saszetki':/syrop|płyn|zawies|roztw|butel|\d ?ml\b/i.test(f)?'ml':''; // pusta, gdy nie wiadomo: wtedy trzeba ją wybrać
+function porDraw(){
+  $('por').innerHTML=`<h3>Wpisz porcję na dzień</h3><p>Przepisz ją z opakowania, ulotki albo zalecenia lekarza. Wypełnij tylko potrzebne grupy.</p>${PG.map(([n,a],i)=>`<div class="pg" data-g="${i}" role="group" aria-label="${n}"><div class="t"><b>${n}</b><label><input type="checkbox" data-p="no">Nie podawać</label></div><label class="f">Wiek z opakowania (opcjonalnie)<input data-p="age" placeholder="${a}" maxlength="40"></label><div class="g"><label class="f">Ile naraz<input data-p="n" placeholder="np. 1" maxlength="20" autocomplete="off"></label><label class="f">Jednostka<select data-p="u">${opt('','wybierz')}${PU.map(x=>opt(x,x)).join('')}</select></label><label class="f">W ciągu dnia<select data-p="f">${PF.map(x=>opt(x,x==='w razie potrzeby'?'doraźnie':x.replace(' dziennie',''))).join('')}</select></label></div><output hidden></output></div>`).join('')}<button type="button" class="quiet" data-more>Więcej szczegółów (np. maksymalna dawka)</button>`}
+const porRead=()=>[...$('por').querySelectorAll('.pg')].map(g=>{const q=k=>g.querySelector(`[data-p=${k}]`),n=q('n').value.trim();return{g,name:PG[g.dataset.g][0],age:q('age').value.trim(),n,u:q('u').value,f:q('f').value,no:q('no').checked}});
+const WL=/\p{L}/u,porUsed=()=>porRead().some(o=>o.no||o.n||o.age);
+const porRows=()=>$('por').hidden?[]:porRead().filter(o=>o.no||o.n).map(o=>({who:o.name+(o.age?' ('+o.age+')':''),...o.no?{note:'Nie podawać.'}:{dose:WL.test(o.n)?o.n:(o.n+' '+o.u).trim(),freq:o.f}}));
+// Formularz pokazuje się tylko wtedy, gdy znamy produkt, a dawkowania nadal brakuje
+function porShow(){if(!cur)return;if(!porUsed()){const u=porUnit(el('form').value)||porUnit(el('name').value);for(const x of $('por').querySelectorAll('[data-p=u]'))x.value=u}
+  const x=porUsed()||(el('name').value.trim()||cur.gtin)&&!el('full').value.trim()&&!rowsOf(rowsRead()).length;$('por').hidden=!x;$('dosF').hidden=!!x}
+$('por').oninput=e=>{const g=e.target.closest('.pg');if(!g)return;const o=porRead()[g.dataset.g],n=/^\d+([.,]\d+)?$/.test(o.n)?+o.n.replace(',','.'):0,k=+(/^\d/.exec(o.f)?.[0]||0),t=g.querySelector('output');
+  g.classList.toggle('no',o.no);t.hidden=!(n&&k);t.textContent=n&&k?'Razem na dzień: '+shown(Math.round(n*k*1000)/1000)+' '+o.u:''};
+$('por').onclick=e=>{if(!('more' in e.target.dataset))return;const r=porRows();rowsDraw([...rowsOf(rowsRead()),...r.length?r:[{}]]);porDraw();$('por').hidden=true;$('dosF').hidden=false;$('dosF').scrollIntoView({block:'center'})};
 const rowsRead=()=>[...document.querySelectorAll('.dr')].map(x=>Object.fromEntries([...x.querySelectorAll('input')].map(i=>[i.dataset.k,i.value.trim()])));
 function rowsDraw(a){const L={who:['Dla kogo','np. Dorośli'],dose:['Dawka','np. 1–2 tabl.'],freq:['Jak często','np. co 4–6 godz.'],max:['Maksymalnie','np. 8 tabl. na dobę'],days:['Jak długo','np. do 3 dni'],note:['Uwagi','np. po jedzeniu']};
   $('dos').innerHTML=a.map((o,i)=>`<div class="dr">${['who',['dose','freq'],['max','days'],'note'].map(k=>{const f=k=>`<label class="f">${L[k][0]}<input id="dr-${i}-${k}" data-k="${k}" placeholder="${L[k][1]}" value="${esc(o[k])}"></label>`;return Array.isArray(k)?`<div class="g">${k.map(f).join('')}</div>`:f(k)}).join('')}<button type="button" class="quiet" data-rm="${i}">Usuń grupę</button></div>`).join('')}
@@ -136,10 +150,12 @@ $('nopic').onclick=()=>{if(cur.img)URL.revokeObjectURL(cur.img.url);cur.img=null
 const bag=v=>{try{if(v)localStorage.setItem('apt-bin',JSON.stringify(v));return JSON.parse(localStorage.getItem('apt-bin'))||[]}catch{return v||[]}};
 function bin(id){if(!okId(id))return;bag([...bag(),id]);setTimeout(sweep,11000)}
 async function sweep(){if(!ready)return;for(const id of bag()){if(!meds.some(m=>m.photo===id))try{await as.delete(id)}catch{continue}bag(bag().filter(x=>x!==id))}}
-function say(t,c=''){$('st').textContent=t;$('st').className='note '+c;$('st').hidden=!t}
+function say(t,c=''){$('st').textContent=t;$('st').className='note '+c;$('st').hidden=!t;if(c!=='spin')porShow()}
 function chk(){const v=vals(),me={...v,id:cur?.id,atc:cur?.atc,kind:cur?.kind},a=dups(me),nt=nutTxt(me),same=meds.filter(m=>m.id!==cur?.id&&v.name&&norm(m.name)===norm(v.name)&&norm(m.strength)===norm(v.strength));
   $('dup').textContent=same.length?(isSup()?'Ten suplement':'Ten lek')+' jest już w apteczce. Możesz dodać drugie opakowanie z osobnym terminem.':a.length?'Ta sama substancja czynna co: '+a.join(', ')+'.':nt;$('dup').hidden=!$('dup').textContent}
-F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.pol=cur.eans=null;cur.atc=cur.rp=cur.leaf='';if(!isSup())cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk()};
+F.oninput=e=>{if(e.target.name==='name'){cur.src=[];cur.pol=cur.eans=null;cur.atc=cur.rp=cur.leaf='';if(!isSup())cur.gtin='';leafUi();suggest()}if(['name','strength','substance'].includes(e.target.name))chk();if(e.target.name==='full')porShow()};
+// Nazwa spoza podpowiedzi: po wyjściu z pola poproś o porcję, o ile nic się właśnie nie pobiera
+el('name').addEventListener('change',()=>{const me=cur;setTimeout(()=>{if(cur===me&&!$('st').className.includes('spin'))porShow()},400)});
 $('e').onclose=()=>{aiC?.abort();ls(DR,null);if(cur?.img)URL.revokeObjectURL(cur.img.url);cur=null};
 F.querySelector('[data-x]').onclick=()=>$('e').close();
 // ---- Rejestr Produktów Leczniczych: plik lokalny, wyszukiwanie na urządzeniu
@@ -282,7 +298,7 @@ async function aiLook(msg,force){
   aiC?.abort();const c=aiC=new AbortController(),v=vals(),key=v.name+'|'+v.strength;$('cl').disabled=true;$('e').scrollTop=0;say(msg+' Claude szuka dawkowania. Może to potrwać ok. minuty…','spin');
   try{const o=await AI.lookup({kind:me.kind,name:v.name,strength:v.strength,form:v.form,substance:v.substance,leaf:leaf(me.leaf)},c.signal);
     if(cur!==me)return;if(el('name').value.trim()+'|'+el('strength').value.trim()!==key)return say('Nazwa lub moc zmieniła się w trakcie szukania. Uruchom je ponownie.','bad');
-    const d=rowsOf(o.dos);if(d.length&&(force||!rowsOf(rowsRead()).length))rowsDraw(d);
+    const d=rowsOf(o.dos);if(d.length&&(force||!vals().dos.length))rowsDraw(d);
     if(o.use&&(force||!el('use').value||/^Grupa leków: /.test(el('use').value)))el('use').value=clean(o.use);
     for(const k of['warn','store','substance'])if(o[k]&&!el(k).value)el(k).value=clean(o[k]);
     me.src=srcs(o.sources);chk();say(msg+' Claude zebrał dane z: '+[...new Set(me.src.map(x=>new URL(x.url).hostname.replace(/^www\./,'')))].join(', ')+'. Porównaj dawkowanie z ulotką z opakowania.');
@@ -369,6 +385,8 @@ F.onsubmit=async e=>{
   const part=[$('ey').value,$('em').value,$('ed').value].some(Boolean);
   if(part&&!okExp(v.expiry)){say('Termin ważności: wybierz istniejącą datę, co najmniej miesiąc i rok.','bad');$('e').scrollTop=0;return}
   if(!ready){say('Pamięć urządzenia nie jest jeszcze gotowa. Spróbuj za chwilę.','bad');$('e').scrollTop=0;return}
+  if(!$('por').hidden){const b=porRead().find(o=>o.age&&!o.n&&!o.no);if(b){say(b.name+': wpisz, ile naraz, albo wyczyść wiek.','bad');b.g.scrollIntoView({block:'center'});return b.g.querySelector('[data-p=n]').focus()}
+    const c=porRead().find(o=>!o.no&&o.n&&!o.u&&!WL.test(o.n));if(c){say(c.name+': wybierz jednostkę, np. ml lub tabl.','bad');c.g.scrollIntoView({block:'center'});return c.g.querySelector('[data-p=u]').focus()}}
   $('save').disabled=true;v.qty=fnum(v.qty);
   let photo=me.photo,up='';const was=meds.find(m=>m.id===me.id)?.photo;
   if(me.img)try{say('Zapisuję zdjęcie…','spin');up=photo=(await as.upload(me.img.out)).id}catch(x){$('save').disabled=false;$('e').scrollTop=0;return say(x?.name==='QuotaExceededError'?dbErr(x):'Nie udało się zapisać zdjęcia. Spróbuj ponownie albo usuń je z formularza. [kod: '+(x?.name||'?')+']','bad')}
