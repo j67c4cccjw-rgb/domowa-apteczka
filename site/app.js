@@ -1,3 +1,4 @@
+import {WERSJA,ZMIANY} from './wersja.js';
 import {leaflet,pick,flow,label,nutrients} from './ulotka.js';
 import * as AI from './claude.js';
 import {db,as,blobUrl,wipe,dump,restore} from './store.js';
@@ -359,12 +360,16 @@ async function save(name,data,type){
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
 }
 // ---- Kopia zapasowa i dane
+const zm=z=>`<div class="zm"><b>${esc(z.v)}</b> <small>${esc(z.d)}</small><ul>${z.t.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+$('ver').textContent='Wersja '+WERSJA;
+$('ver').onclick=()=>{$('more').click();$('wer').scrollIntoView()};
 $('more').onclick=()=>{$('s').innerHTML=`<div class="top"><h2 id="sh">Ustawienia</h2><button class="quiet" data-x>Zamknij</button></div><div class="in">
 <h2>Claude (opcjonalnie)</h2><p>Z własnym kluczem API Claude sam zbierze dawkowanie z internetu po rozpoznaniu leku. Płacisz za użycie na swoim koncie API. Wysyłane są tylko nazwa, moc, postać, substancja i adres ulotki.</p><div id="aik" style="display:grid;gap:10px"></div><p id="am" class="note" role="status" hidden></p>
 <h2>Kopia zapasowa</h2><p>Leki są zapisane tylko na tym urządzeniu. Kopia chroni przed utratą telefonu i pozwala przenieść spis na inny.</p>
 <label class="f">Hasło do kopii (zalecane)<input id="pw" type="password" autocomplete="new-password"></label><p style="font-size:14px">Bez hasła plik będzie czytelny dla każdego. Zapomnianego hasła nie da się odzyskać.</p>
 <div class="g"><button class="main" data-exp>Zapisz kopię</button><span style="display:flex"><input class="file" id="imp" type="file" accept="application/json,.json"><label for="imp" class="btn" style="flex:1">Wczytaj kopię</label></span></div>
-<p id="sm" class="note" role="status" hidden></p><button data-wipe>Usuń wszystko z tego urządzenia</button></div>`;
+<p id="sm" class="note" role="status" hidden></p><button data-wipe>Usuń wszystko z tego urządzenia</button>
+<h2 id="wer">Wersja ${esc(WERSJA)}</h2>${ZMIANY.map((z,i)=>i===3?`<details><summary>Starsze wersje</summary>${ZMIANY.slice(3).map(zm).join('')}</details>`:i<3?zm(z):'').join('')}</div>`;
   const m=(t,c='')=>{$('sm').textContent=t;$('sm').className='note '+c;$('sm').hidden=false};
   const am=(t,c='')=>{$('am').textContent=t;$('am').className='note '+c;$('am').hidden=!t},aik=()=>{$('aik').innerHTML=AI.hasKey()?`<p><b>Klucz zapisany</b> (kończy się na ${esc(AI.keyEnd())})</p><label class="f">Model<select id="aim">${Object.entries(AI.MODELS).map(([k,t])=>`<option value="${k}"${k===AI.model()?' selected':''}>${t}</option>`).join('')}</select></label><button data-kdel>Usuń klucz</button>`:`<label class="f">Klucz API<input id="aikey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><button data-kadd>Sprawdź i zapisz klucz</button><p style="font-size:14px">Klucz utworzysz na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">platform.claude.com</a>. Najlepiej osobny, z niskim limitem wydatków. Zostaje na tym urządzeniu i nie trafia do kopii zapasowej, ale może go odczytać każdy, kto ma dostęp do odblokowanego telefonu.</p>`;if($('aim'))$('aim').onchange=()=>AI.setModel($('aim').value)};aik();
   $('imp').onchange=async()=>{const f=$('imp').files[0];$('imp').value='';if(!f)return;m('Wczytuję kopię…','spin');try{m('Wczytano leki: '+await restore(await f.text(),$('pw').value)+'.')}catch(e){m(typeof e==='string'?e:'Nie udało się wczytać kopii.','bad')}};
@@ -388,6 +393,7 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();if(home||location.
 try{
   await db.watch(a=>{meds=a;const first=!ready;ready=true;draw();if(first)sweep();if(a.length)navigator.storage?.persist?.().catch(()=>{})});
   $('bar').hidden=false;
+  {const w=ls('apt-ver');if(w!==WERSJA){if(w||meds.length)toast('Zaktualizowano do wersji '+WERSJA,'Co nowego',()=>$('ver').click());ls('apt-ver',WERSJA)}}
   let d;try{d=JSON.parse(ls(DR))}catch{}
   if(d?.m&&Date.now()-d.t<18e5){openForm({...d.m,qty:fnum(d.m.qty),id:meds.some(m=>m.id===d.id)?d.id:null});say('Przywrócono niezapisany formularz. Zdjęcie opakowania dodaj ponownie, jeśli go brakuje.')}else ls(DR,null);
 }catch{none('Ta przeglądarka nie pozwala zapisywać danych. Wyłącz tryb prywatny i odśwież stronę.')}
