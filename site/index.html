@@ -36,6 +36,7 @@
 <div class="top"><h2 id="eh">Nowy lek</h2><button type="button" class="quiet" data-x>Anuluj</button></div>
 <div class="in">
 <p id="st" class="note" role="status" hidden></p>
+<fieldset id="por" hidden></fieldset>
 <div class="seg" id="kind" role="group" aria-label="Rodzaj wpisu"><button type="button" data-kind="" aria-pressed="true">Lek</button><button type="button" data-kind="sup" aria-pressed="false">Suplement</button></div>
 <div class="pv"><div class="ph" id="pv"></div><div><input class="file" id="pic" type="file" accept="image/jpeg,image/png,image/webp"><label for="pic" class="btn" id="picL">Dodaj zdjęcie</label><button type="button" id="rot">Obróć</button><button type="button" id="uncrop">Bez kadrowania</button><button type="button" id="nopic">Usuń zdjęcie</button></div></div>
 <label class="f"><span id="nameL">Nazwa leku (podpowiedzi z rejestru)</span><input id="name" name="name" autocomplete="off" autocapitalize="words" spellcheck="false"></label><div id="hits" hidden></div>
@@ -48,7 +49,7 @@
 <p id="dup" class="note bad" hidden></p>
 <label class="f">Kategoria<select id="cat" name="cat"></select></label>
 <label class="f">Przeznaczenie<textarea id="use" name="use"></textarea></label>
-<fieldset><legend>Dawkowanie w skrócie (duże karty)</legend><div id="dos"></div><button type="button" id="addd">Dodaj grupę</button></fieldset>
+<fieldset id="dosF"><legend>Dawkowanie w skrócie (duże karty)</legend><div id="dos"></div><button type="button" id="addd">Dodaj grupę</button></fieldset>
 <label class="f"><span id="fullL">Dawkowanie z ulotki (pełny tekst)</span><textarea id="fullt" name="full"></textarea></label>
 <label class="f">Zalecenie lekarza lub własna notatka<textarea id="own" name="own"></textarea></label>
 <label class="f">Ostrzeżenia i przeciwwskazania<textarea id="warn" name="warn"></textarea></label>
